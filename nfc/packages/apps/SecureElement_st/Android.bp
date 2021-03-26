@@ -1,0 +1,18 @@
+android_app {
+
+    name: "SecureElement_st",
+    srcs: ["src/**/*.java"],
+    platform_apis: true,
+    certificate: "platform",
+    libs: ["com.st.android.nfc_extensions"],
+    static_libs: ["android.hardware.secure_element-V1.0-java",
+                  "android.hardware.secure_element-V1.1-java"],
+    optimize: {
+        enabled: false,
+    },
+    
+    owner: "st",
+    overrides: [
+        "SecureElement",
+    ],
+}
