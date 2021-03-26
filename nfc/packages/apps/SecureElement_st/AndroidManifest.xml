@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.se"
+          android:sharedUserId="android.uid.se">
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission android:name="com.android.nfc.permission.NFCEE_ADMIN" />
+    <application android:name=".SEApplication"
+                 android:label="SecureElementApplication"
+                 android:persistent="true">
+        <uses-library android:name="com.st.android.nfc_extensions" android:required="true" />
+        <service android:name=".SecureElementService">
+            <intent-filter>
+                <action android:name="android.se.omapi.ISecureElementService"/>
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
