@@ -64,7 +64,7 @@ PRODUCT_COPY_FILES += \
 ######################################################################
 
 #PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
-#PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_defaut_se=SIM1
+PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_defaut_se=SIM1
 
 # If using ST's dual-implementation SecureElement service, the following
 # property controls the channel to use with eSE. Default is SPI.
@@ -78,7 +78,8 @@ PRODUCT_PACKAGES += \
     Nfc_st \
     com.st.android.nfc_extensions \
     com.st.android.nfc_extensions.xml \
-    Tag
+    Tag \
+    SecureElement_st
 
 PRODUCT_COPY_FILES += \
    frameworks/native/data/etc/com.nxp.mifare.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.mifare.xml:st \
