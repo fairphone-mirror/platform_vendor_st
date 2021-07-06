@@ -101,12 +101,14 @@ PRODUCT_COPY_FILES += \
 
 ################################################
 ## NFC Forum Digital support
+ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
 PRODUCT_PACKAGES += \
    libnfc_st_dta_jni \
    libdtaNfaProvider \
    libnfc_st_dta \
    STNFCDta \
    ixitdata.xml
+endif
 
 ################################################
 ## Factory tests support
