@@ -70,7 +70,7 @@ static bool client_is_nci_10 = false;
 
 extern void hal_wrapper_nfceeModeSetSent(uint8_t id, uint8_t mode);
 extern void hal_wrapper_unblockFwLogs();
-extern void hal_wrapper_send_config(int skip);
+extern int hal_wrapper_send_config(int skip);
 extern void hal_wrapper_factoryReset();
 
 /* Make sure to always post nfc_stack_callback_t in a separate thread.
@@ -382,15 +382,16 @@ int StNfc_hal_write(uint16_t data_len, const uint8_t* p_data) {
 }
 
 int StNfc_hal_core_initialized(uint8_t* p_core_init_rsp_params) {
+  int ret;
   STLOG_HAL_D("HAL st21nfc: %s", __func__);
 
   (void)pthread_mutex_lock(&hal_mtx);
   hal_dta_state = *p_core_init_rsp_params;
 
-  hal_wrapper_send_config((client_is_nci_10 == true) ? 1 : 0);
+  ret = hal_wrapper_send_config((client_is_nci_10 == true) ? 1 : 0);
   (void)pthread_mutex_unlock(&hal_mtx);
 
-  return 0;  // return != 0 to signal ready immediate
+  return ret;  // return != 0 to signal ready immediate
 }
 
 int StNfc_hal_pre_discover() {

@@ -225,8 +225,13 @@ void hal_wrapper_send_core_config_prop(int skip) {
   }
 }
 
-void hal_wrapper_send_config(int skip) {
-  hal_wrapper_send_core_config_prop(skip);
+int hal_wrapper_send_config(int skip) {
+  if (mHalWrapperState == HAL_WRAPPER_STATE_READY) {
+    hal_wrapper_send_core_config_prop(skip);
+    return 0;
+  }
+  // In other states, reject.
+  return -1;
 }
 
 void hal_wrapper_factoryReset() {
