@@ -1,5 +1,5 @@
 genrule {
-    name: "statslog-secure-element-java-gen",
+    name: "Ststatslog-secure-element-java-gen",
     tools: ["stats-log-api-gen"],
     cmd: "$(location stats-log-api-gen) --java $(out) --module secure_element"
         + " --javaPackage com.android.se --javaClass SecureElementStatsLog",

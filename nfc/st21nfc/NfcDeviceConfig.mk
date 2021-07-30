@@ -79,7 +79,7 @@ PRODUCT_PACKAGES += \
     com.st.android.nfc_extensions \
     com.st.android.nfc_extensions.xml \
     Tag \
-    SecureElement_st
+    SecureElement
 
 PRODUCT_COPY_FILES += \
    frameworks/native/data/etc/com.nxp.mifare.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.mifare.xml:st \
