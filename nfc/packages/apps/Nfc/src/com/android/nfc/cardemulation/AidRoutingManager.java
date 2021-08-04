@@ -422,7 +422,7 @@ public class AidRoutingManager {
             int aidType = aidEntry.getValue().aidInfo;
             String aid = aidEntry.getKey();
 
-            if (DBG)
+            if (DBG2)
                 Log.d(
                         TAG,
                         "configureRouting() - aid "
@@ -571,15 +571,21 @@ public class AidRoutingManager {
                 int route = aidEntry.getValue().route;
                 int aidType = aidEntry.getValue().aidInfo;
                 String aid = aidEntry.getKey();
-
-                if (DBG)
+                if (DBG2)
                     Log.d(
                             TAG,
                             "commit() -  aid: "
                                     + aid
                                     + ", route: "
                                     + String.format("0x%02X", route));
-
+                else {
+                    Log.d(
+                            TAG,
+                            "commit() -  aid: "
+                                    + "****"
+                                    + ", route: "
+                                    + String.format("0x%02X", route));
+                }
                 NfcService.getInstance().routeAids(aid, route, aidType);
             }
         }
