@@ -5369,7 +5369,8 @@ public class NfcService implements DeviceHostListener {
                         // we will stop CE as soon as we are in field off.
                         mIsXiongAnTransaction = true;
                     }
-                    if (DBG)
+                    //Begin modified by weiqiang.zhou for Task 10296747 on 2020.12.07 for TS27 15.9.3.2.1
+                    if (DBG2)
                         Log.d(
                                 TAG,
                                 "NfcServiceHandler - handleMessage(MSG_TRANSACTION_EVENT): aidStr = "
@@ -5378,7 +5379,17 @@ public class NfcService implements DeviceHostListener {
                                         + tlvData
                                         + ", mIsXiongAnTransaction = "
                                         + mIsXiongAnTransaction);
-
+                    else {
+                        Log.d(
+                                TAG,
+                                "NfcServiceHandler - handleMessage(MSG_TRANSACTION_EVENT): aidStr = "
+                                        + "*****"
+                                        + ", tlvData = "
+                                        + "******"
+                                        + ", mIsXiongAnTransaction = "
+                                        + mIsXiongAnTransaction);
+                    }
+                    //End modified by weiqiang.zhou for Task 10296747 on 2020.12.07 for TS27 15.9.3.2.1
                     // broadcast the transaction
                     sendOffHostTransactionEvent(data[0], data[1], data[2]);
 
@@ -5444,18 +5455,28 @@ public class NfcService implements DeviceHostListener {
                             "NfcServiceHandler - sendOffHostTransactionEvent() - nfcAccess.length "
                                     + nfcAccess.length);
                 ArrayList<String> packages = new ArrayList<String>();
-                Intent intent = new Intent(NfcAdapter.ACTION_TRANSACTION_DETECTED);
+
+//[NFC] Mod begin by wenlong.huang  on 2020/05/22
+                StringBuilder aidString = new StringBuilder(aid.length);
+                for (byte b : aid) {
+                    aidString.append(String.format("%02X", b));
+                }
+                Uri uri = new Uri.Builder()
+                        .scheme("nfc")
+                        .encodedAuthority("secure:0")
+                        .appendPath(reader)
+                        .appendPath(aidString.toString())
+                        .build();
+                Intent intent = new Intent(NfcAdapter.ACTION_TRANSACTION_DETECTED, uri);
+                //Intent intent = new Intent(NfcAdapter.ACTION_TRANSACTION_DETECTED);
+                Log.e(TAG, "change the transaction uri ");
+//[NFC] Mod end by wenlong.huang  on 2020/05/22
+
                 intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 intent.putExtra(NfcAdapter.EXTRA_AID, aid);
                 intent.putExtra(NfcAdapter.EXTRA_DATA, data);
                 intent.putExtra(NfcAdapter.EXTRA_SECURE_ELEMENT_NAME, reader);
-                StringBuilder aidString = new StringBuilder(aid.length);
-                for (byte b : aid) {
-                    aidString.append(String.format("%02X", b));
-                }
-                String url = new String("nfc://secure:0/" + reader + "/" + aidString.toString());
-                intent.setData(Uri.parse(url));
 
                 final BroadcastOptions options = BroadcastOptions.makeBasic();
                 options.setBackgroundActivityStartsAllowed(true);
