@@ -5353,18 +5353,14 @@ public class NfcService implements DeviceHostListener {
                     // Workaround for BJYKT Lab Xiong'an POS multi-transaction issue.
                     StringBuffer sb_aid = new StringBuffer();
                     int i;
-                    if (data[0] != null) {
-                        for (i = 0; i < data[0].length; i++) {
-                            sb_aid.append(
-                                    Integer.toHexString(0x100 + (data[0][i] & 0xff)).substring(1));
-                        }
+                    for (i = 0; i < data[0].length; i++) {
+                        sb_aid.append(
+                                Integer.toHexString(0x100 + (data[0][i] & 0xff)).substring(1));
                     }
                     StringBuffer sb_data = new StringBuffer();
-                    if (data[1] != null) {
-                        for (i = 0; i < data[1].length; i++) {
-                            sb_data.append(
-                                    Integer.toHexString(0x100 + (data[1][i] & 0xff)).substring(1));
-                        }
+                    for (i = 0; i < data[1].length; i++) {
+                        sb_data.append(
+                                Integer.toHexString(0x100 + (data[1][i] & 0xff)).substring(1));
                     }
                     String aidStr = sb_aid.toString().toUpperCase();
                     String tlvData = sb_data.toString().toUpperCase();
