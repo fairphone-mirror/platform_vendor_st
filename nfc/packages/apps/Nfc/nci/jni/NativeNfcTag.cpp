@@ -271,7 +271,7 @@ static jbyteArray nativeNfcTag_doRead(JNIEnv* e, jobject) {
       } else {
         status = NFA_RwReadNDef();
       }
-      sReadEvent.wait();  // wait for NFA_READ_CPLT_EVT
+      sReadEvent.wait(3000);  // wait for NFA_READ_CPLT_EVT
     }
     sIsReadingNdefMessage = false;
 
@@ -1358,7 +1358,7 @@ static jboolean nativeNfcTag_doPresenceCheck(JNIEnv*, jobject) {
     status =
         NFA_RwPresenceCheck(NfcTag::getInstance().getPresenceCheckAlgorithm());
     if (status == NFA_STATUS_OK) {
-      sPresenceCheckEvent.wait();
+      sPresenceCheckEvent.wait(3000);
       isPresent = sIsTagPresent ? JNI_TRUE : JNI_FALSE;
     }
   }
