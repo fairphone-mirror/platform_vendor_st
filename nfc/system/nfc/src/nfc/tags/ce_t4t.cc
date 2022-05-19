@@ -57,7 +57,7 @@ uint8_t ce_test_tag_app_id[T4T_V20_NDEF_TAG_AID_LEN] = {0xD2, 0x76, 0x00, 0x00,
 *******************************************************************************/
 static bool ce_t4t_send_to_lower(NFC_HDR* p_r_apdu) {
   if (NFC_SendData(NFC_RF_CONN_ID, p_r_apdu) != NFC_STATUS_OK) {
-    LOG(ERROR) << StringPrintf("%s - failed", __func__);
+    LOG(ERROR) << StringPrintf("%s; failed", __func__);
     return false;
   }
   return true;
@@ -77,12 +77,12 @@ static bool ce_t4t_send_status(uint16_t status) {
   uint8_t* p;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Status:0x%04X", __func__, status);
+      << StringPrintf("%s; Status:0x%04X", __func__, status);
 
   p_r_apdu = (NFC_HDR*)GKI_getpoolbuf(NFC_CE_POOL_ID);
 
   if (!p_r_apdu) {
-    LOG(ERROR) << StringPrintf("%s - Cannot allocate buffer", __func__);
+    LOG(ERROR) << StringPrintf("%s; Cannot allocate buffer", __func__);
     return false;
   }
 
@@ -112,11 +112,11 @@ static bool ce_t4t_select_file(uint16_t file_id) {
   tCE_T4T_MEM* p_t4t = &ce_cb.mem.t4t;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - FileID:0x%04X", __func__, file_id);
+      << StringPrintf("%s; FileID:0x%04X", __func__, file_id);
 
   if (file_id == T4T_CC_FILE_ID) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - Select CC file", __func__);
+        << StringPrintf("%s; Select CC file", __func__);
 
     p_t4t->status |= CE_T4T_STATUS_CC_FILE_SELECTED;
     p_t4t->status &= ~(CE_T4T_STATUS_NDEF_SELECTED);
@@ -126,7 +126,7 @@ static bool ce_t4t_select_file(uint16_t file_id) {
 
   if (file_id == CE_T4T_MANDATORY_NDEF_FILE_ID) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - NLEN:0x%04X, MaxFileSize:0x%04X, "
+        "%s; NLEN:0x%04X, MaxFileSize:0x%04X, "
         "WriteAccess:%s",
         __func__, p_t4t->nlen, p_t4t->max_file_size,
         (p_t4t->status & CE_T4T_STATUS_NDEF_FILE_READ_ONLY ? "RW" : "RO"));
@@ -136,7 +136,7 @@ static bool ce_t4t_select_file(uint16_t file_id) {
 
     return true;
   } else {
-    LOG(ERROR) << StringPrintf("%s - Cannot find file ID (0x%04X)", __func__,
+    LOG(ERROR) << StringPrintf("%s; Cannot find file ID (0x%04X)", __func__,
                                file_id);
 
     p_t4t->status &= ~(CE_T4T_STATUS_CC_FILE_SELECTED);
@@ -161,7 +161,7 @@ static bool ce_t4t_read_binary(uint16_t offset, uint8_t length) {
   NFC_HDR* p_r_apdu;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Offset:0x%04X, Length:0x%04X, selected status = "
+      "%s; Offset:0x%04X, Length:0x%04X, selected status = "
       "0x%02X",
       __func__, offset, length, p_t4t->status);
 
@@ -178,7 +178,7 @@ static bool ce_t4t_read_binary(uint16_t offset, uint8_t length) {
     p_r_apdu = (NFC_HDR*)GKI_getpoolbuf(NFC_CE_POOL_ID);
 
     if (!p_r_apdu) {
-      LOG(ERROR) << StringPrintf("%s - Cannot allocate buffer", __func__);
+      LOG(ERROR) << StringPrintf("%s; Cannot allocate buffer", __func__);
       return false;
     }
 
@@ -221,7 +221,7 @@ static bool ce_t4t_read_binary(uint16_t offset, uint8_t length) {
     }
     return true;
   } else {
-    LOG(ERROR) << StringPrintf("%s - No selected file", __func__);
+    LOG(ERROR) << StringPrintf("%s; No selected file", __func__);
 
     if (!ce_t4t_send_status(T4T_RSP_CMD_NOT_ALLOWED)) {
       return false;
@@ -248,7 +248,7 @@ static bool ce_t4t_update_binary(uint16_t offset, uint8_t length,
   tCE_DATA ce_data;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Offset:0x%04X, Length:0x%04X, selected status "
+      "%s; Offset:0x%04X, Length:0x%04X, selected status "
       "= 0x%02X",
       __func__, offset, length, p_t4t->status);
 
@@ -283,7 +283,7 @@ static bool ce_t4t_update_binary(uint16_t offset, uint8_t length,
 
       (*ce_cb.p_cback)(CE_T4T_NDEF_UPDATE_CPLT_EVT, &ce_data);
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Sent CE_T4T_NDEF_UPDATE_CPLT_EVT", __func__);
+          << StringPrintf("%s; Sent CE_T4T_NDEF_UPDATE_CPLT_EVT", __func__);
     }
 
     p_t4t->status &= ~(CE_T4T_STATUS_NDEF_FILE_UPDATING);
@@ -323,7 +323,7 @@ static void ce_t4t_set_version_in_cc(uint8_t version) {
   uint8_t* p;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - version = 0x%02X", __func__, version);
+      << StringPrintf("%s; version = 0x%02X", __func__, version);
 
   p = p_t4t->cc_file + T4T_VERSION_OFFSET_IN_CC;
 
@@ -397,7 +397,7 @@ static void ce_t4t_process_select_app_cmd(uint8_t* p_cmd, NFC_HDR* p_c_apdu) {
 
   /*CLS+INS+P1+P2+Lc+Data*/
   if (data_len > (p_c_apdu->len - T4T_CMD_MAX_HDR_SIZE)) {
-    LOG(ERROR) << StringPrintf("Wrong length in ce_t4t_process_select_app_cmd");
+    LOG(ERROR) << StringPrintf("%s; Wrong length", __func__);
     android_errorWriteLog(0x534e4554, "115635871");
     ce_t4t_send_status(T4T_RSP_WRONG_LENGTH);
     GKI_freebuf(p_c_apdu);
@@ -439,7 +439,7 @@ static void ce_t4t_process_select_app_cmd(uint8_t* p_cmd, NFC_HDR* p_c_apdu) {
     ce_cb.mem.t4t.status |= CE_T4T_STATUS_REG_AID_SELECTED;
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Registered AID[%02X%02X%02X%02X...] "
+        "%s; Registered AID[%02X%02X%02X%02X...] "
         "is selected",
         __func__, ce_cb.mem.t4t.reg_aid[ce_cb.mem.t4t.selected_aid_idx].aid[0],
         ce_cb.mem.t4t.reg_aid[ce_cb.mem.t4t.selected_aid_idx].aid[1],
@@ -468,7 +468,7 @@ static void ce_t4t_process_select_app_cmd(uint8_t* p_cmd, NFC_HDR* p_c_apdu) {
       status_words = T4T_RSP_CMD_CMPLTED;
     } else {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Not found matched AID", __func__);
+          << StringPrintf("%s; Not found matched AID", __func__);
       status_words = T4T_RSP_NOT_FOUND;
     }
   } else if (ce_cb.mem.t4t.p_wildcard_aid_cback) {
@@ -484,13 +484,14 @@ static void ce_t4t_process_select_app_cmd(uint8_t* p_cmd, NFC_HDR* p_c_apdu) {
     p_c_apdu = nullptr;
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - CET4T: Forward raw frame (SELECT APP) to wildcard AID handler",
+        "%s; CET4T: Forward raw frame (SELECT APP) to wildcard AID handler",
         __func__);
     (*(ce_cb.mem.t4t.p_wildcard_aid_cback))(CE_T4T_RAW_FRAME_EVT, &ce_data);
   } else {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "Not found matched AID or not "
-        "listening T4T NDEF");
+        "%s; Not found matched AID or not "
+        "listening T4T NDEF",
+        __func__);
     status_words = T4T_RSP_NOT_FOUND;
   }
 
@@ -504,7 +505,7 @@ static void ce_t4t_process_select_app_cmd(uint8_t* p_cmd, NFC_HDR* p_c_apdu) {
       ce_cb.mem.t4t.status |= CE_T4T_STATUS_T4T_APP_SELECTED;
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - T4T CE App selected", __func__);
+          << StringPrintf("%s; T4T CE App selected", __func__);
     }
 
     ce_t4t_send_status(status_words);
@@ -529,7 +530,7 @@ void ce_t4t_process_timeout(TIMER_LIST_ENT* p_tle) {
   tCE_DATA ce_data;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - event=%d", __func__, p_tle->event);
+      << StringPrintf("%s; event=%d", __func__, p_tle->event);
 
   if (p_tle->event == NFC_TTYPE_CE_T4T_UPDATE) {
     if (p_t4t->status & CE_T4T_STATUS_NDEF_FILE_UPDATING) {
@@ -541,7 +542,7 @@ void ce_t4t_process_timeout(TIMER_LIST_ENT* p_tle) {
       p_t4t->status &= ~(CE_T4T_STATUS_NDEF_FILE_UPDATING);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - unknown event=%d", __func__, p_tle->event);
+    LOG(ERROR) << StringPrintf("%s; unknown event=%d", __func__, p_tle->event);
   }
 }
 
@@ -572,21 +573,21 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
 
   p_c_apdu = (NFC_HDR*)p_data->data.p_data;
   if (!p_c_apdu) {
-    LOG(ERROR) << StringPrintf("Invalid p_c_apdu");
+    LOG(ERROR) << StringPrintf("%s; Invalid p_c_apdu", __func__);
     return;
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - conn_id = 0x%02X", __func__, conn_id);
+      << StringPrintf("%s; conn_id = 0x%02X", __func__, conn_id);
 
   p_cmd = (uint8_t*)(p_c_apdu + 1) + p_c_apdu->offset;
 
   if (p_c_apdu->len == 0) {
-    LOG(ERROR) << StringPrintf("%s - Wrong length in ce_t4t_data_cback",
+    LOG(ERROR) << StringPrintf("%s; Wrong length in ce_t4t_data_cback",
                                __func__);
     android_errorWriteLog(0x534e4554, "115635871");
     ce_t4t_send_status(T4T_RSP_WRONG_LENGTH);
-    if (p_c_apdu) GKI_freebuf(p_c_apdu);
+    GKI_freebuf(p_c_apdu);
     return;
   }
 
@@ -617,11 +618,11 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
           ce_t4t_process_select_app_cmd(p_cmd, p_c_apdu);
           return;
         } else {
-          LOG(ERROR) << StringPrintf("%s - Wrong length in select app cmd",
+          LOG(ERROR) << StringPrintf("%s; Wrong length in select app cmd",
                                      __func__);
           android_errorWriteLog(0x534e4554, "115635871");
           ce_t4t_send_status(T4T_RSP_NOT_FOUND);
-          if (p_c_apdu) GKI_freebuf(p_c_apdu);
+          GKI_freebuf(p_c_apdu);
           return;
         }
       }
@@ -631,7 +632,7 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
   /* if registered AID is selected */
   if (ce_cb.mem.t4t.status & CE_T4T_STATUS_REG_AID_SELECTED) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - CET4T: Forward raw frame to registered AID", __func__);
+        "%s; CET4T: Forward raw frame to registered AID", __func__);
 
     /* forward raw frame to upper layer */
     if (ce_cb.mem.t4t.selected_aid_idx < CE_T4T_MAX_REG_AID) {
@@ -648,7 +649,7 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
     }
   } else if (ce_cb.mem.t4t.status & CE_T4T_STATUS_WILDCARD_AID_SELECTED) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - CET4T: Forward raw frame to wildcard AID handler", __func__);
+        "%s; CET4T: Forward raw frame to wildcard AID handler", __func__);
 
     /* forward raw frame to upper layer */
     ce_data.raw_frame.status = p_data->data.status;
@@ -661,9 +662,16 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
     if (instruct == T4T_CMD_INS_SELECT) {
       /* P1 Byte is already parsed */
       if (select_type == T4T_CMD_P1_SELECT_BY_FILE_ID) {
+        /* CLA+INS+P1+P2+Lc+FILE_ID = T4T_CMD_MAX_HDR_SIZE + T4T_FILE_ID_SIZE */
+        if (p_c_apdu->len < (T4T_CMD_MAX_HDR_SIZE + T4T_FILE_ID_SIZE)) {
+          LOG(ERROR) << "Wrong length";
+          GKI_freebuf(p_c_apdu);
+          ce_t4t_send_status(T4T_RSP_WRONG_LENGTH);
+          return;
+        }
         ce_t4t_process_select_file_cmd(p_cmd);
       } else {
-        LOG(ERROR) << StringPrintf("%s - CET4T: Bad P1 byte (0x%02X)", __func__,
+        LOG(ERROR) << StringPrintf("%s; CET4T: Bad P1 byte (0x%02X)", __func__,
                                    select_type);
         ce_t4t_send_status(T4T_RSP_WRONG_PARAMS);
       }
@@ -696,11 +704,11 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
               length = (uint8_t)(max_file_size - offset);
 
               DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                  "%s - CET4T: length is reduced to %d by max_file_size (%d)",
+                  "%s; CET4T: length is reduced to %d by max_file_size (%d)",
                   __func__, length, max_file_size);
             } else {
               LOG(ERROR) << StringPrintf(
-                  "%s - CET4T: offset (%d) must be less than max_file_size "
+                  "%s; CET4T: offset (%d) must be less than max_file_size "
                   "(%d)",
                   __func__, offset, max_file_size);
               length = 0;
@@ -708,7 +716,7 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
           }
         } else {
           LOG(ERROR) << StringPrintf(
-              "%s - CET4T: length (%d) must be less than MLe (%zu)", __func__,
+              "%s; CET4T: length (%d) must be less than MLe (%zu)", __func__,
               length, CE_T4T_MAX_LE);
           length = 0;
         }
@@ -718,13 +726,13 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
         else
           ce_t4t_send_status(T4T_RSP_WRONG_PARAMS);
       } else {
-        LOG(ERROR) << StringPrintf("%s - CET4T: File has not been selected",
+        LOG(ERROR) << StringPrintf("%s; CET4T: File has not been selected",
                                    __func__);
         ce_t4t_send_status(T4T_RSP_CMD_NOT_ALLOWED);
       }
     } else if (instruct == T4T_CMD_INS_UPDATE_BINARY) {
       if (ce_cb.mem.t4t.status & CE_T4T_STATUS_NDEF_FILE_READ_ONLY) {
-        LOG(ERROR) << StringPrintf("%s - CET4T: No access right", __func__);
+        LOG(ERROR) << StringPrintf("%s; CET4T: No access right", __func__);
         ce_t4t_send_status(T4T_RSP_CMD_NOT_ALLOWED);
       } else if (ce_cb.mem.t4t.status & CE_T4T_STATUS_NDEF_SELECTED) {
         /*CLA+INS+Offset(P1P2)+Lc = 5 bytes*/
@@ -739,18 +747,21 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
         BE_STREAM_TO_UINT8(length, p_cmd);  /* Lc     */
 
         /* check if valid parameters */
-        if ((uint32_t)length <= CE_T4T_MAX_LC) {
+        if ((uint32_t)length <= CE_T4T_MAX_LC &&
+            /* check if data fits into the apdu */
+            (uint16_t)length <= p_c_apdu->len - T4T_CMD_MAX_HDR_SIZE) {
           if (length + offset > ce_cb.mem.t4t.max_file_size) {
             LOG(ERROR) << StringPrintf(
-                "%s - CET4T: length (%d) + offset (%d) must be less than "
+                "%s; CET4T: length (%d) + offset (%d) must be less than "
                 "max_file_size (%d)",
                 __func__, length, offset, ce_cb.mem.t4t.max_file_size);
             length = 0;
           }
         } else {
           LOG(ERROR) << StringPrintf(
-              "%s - CET4T: length (%d) must be less than MLc (%zu)", __func__,
+              "%s; CET4T: length (%d) must be less than MLc (%zu)", __func__,
               length, CE_T4T_MAX_LC);
+          android_errorWriteLog(0x534e4554, "157649298");
           length = 0;
         }
 
@@ -759,18 +770,18 @@ static void ce_t4t_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
         else
           ce_t4t_send_status(T4T_RSP_WRONG_PARAMS);
       } else {
-        LOG(ERROR) << StringPrintf(
-            "%s - CET4T: NDEF File has not been selected", __func__);
+        LOG(ERROR) << StringPrintf("%s; CET4T: NDEF File has not been selected",
+                                   __func__);
         ce_t4t_send_status(T4T_RSP_CMD_NOT_ALLOWED);
       }
     } else {
       LOG(ERROR) << StringPrintf(
-          "%s - CET4T: Unsupported Instruction byte (0x%02X)", __func__,
+          "%s; CET4T: Unsupported Instruction byte (0x%02X)", __func__,
           instruct);
       ce_t4t_send_status(T4T_RSP_INSTR_NOT_SUPPORTED);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - CET4T: Application has not been selected",
+    LOG(ERROR) << StringPrintf("%s; CET4T: Application has not been selected",
                                __func__);
     ce_t4t_send_status(T4T_RSP_CMD_NOT_ALLOWED);
   }
@@ -830,20 +841,20 @@ tNFC_STATUS CE_T4tSetLocalNDEFMsg(bool read_only, uint16_t ndef_msg_max,
   uint8_t* p;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - read_only=%d, ndef_msg_max=%d, ndef_msg_len=%d",
+      << StringPrintf("%s; read_only=%d, ndef_msg_max=%d, ndef_msg_len=%d",
                       __func__, read_only, ndef_msg_max, ndef_msg_len);
 
   if (!p_ndef_msg) {
     p_t4t->p_ndef_msg = nullptr;
 
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - T4T is disabled", __func__);
+        << StringPrintf("%s; T4T is disabled", __func__);
     return NFC_STATUS_OK;
   }
 
   if ((!read_only) && (!p_scratch_buf)) {
     LOG(ERROR) << StringPrintf(
-        "%s - p_scratch_buf cannot be NULL if not "
+        "%s; p_scratch_buf cannot be NULL if not "
         "read-only",
         __func__);
     return NFC_STATUS_FAILED;
@@ -913,45 +924,45 @@ tCE_T4T_AID_HANDLE CE_T4tRegisterAID(uint8_t aid_len, uint8_t* p_aid,
 
   /* Handle registering callback for wildcard AID (all AIDs) */
   if (aid_len == 0) {
-    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - registering callback for wildcard AID ", __func__);
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("%s; registering callback for wildcard AID ", __func__);
 
     /* Check if a wildcard callback is already registered (only one is allowed)
      */
     if (p_t4t->p_wildcard_aid_cback != nullptr) {
       LOG(ERROR) << StringPrintf(
-          "%s - only one wildcard AID can be registered at "
+          "%s; only one wildcard AID can be registered at "
           "time.",
           __func__);
       return CE_T4T_AID_HANDLE_INVALID;
     }
 
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - handle 0x%02x registered (for wildcard AID)",
+        << StringPrintf("%s; handle 0x%02x registered (for wildcard AID)",
                         __func__, CE_T4T_WILDCARD_AID_HANDLE);
     p_t4t->p_wildcard_aid_cback = p_cback;
     return CE_T4T_WILDCARD_AID_HANDLE;
   }
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - AID [%02X%02X%02X%02X...], %d bytes", __func__, *p_aid,
-      *(p_aid + 1), *(p_aid + 2), *(p_aid + 3), aid_len);
+      "%s; AID [%02X%02X%02X%02X...], %d bytes", __func__, *p_aid, *(p_aid + 1),
+      *(p_aid + 2), *(p_aid + 3), aid_len);
 
   if (aid_len > NFC_MAX_AID_LEN) {
-    LOG(ERROR) << StringPrintf("%s - AID is up to %d bytes", __func__,
+    LOG(ERROR) << StringPrintf("%s; AID is up to %d bytes", __func__,
                                NFC_MAX_AID_LEN);
     return CE_T4T_AID_HANDLE_INVALID;
   }
 
   if (p_cback == nullptr) {
-    LOG(ERROR) << StringPrintf("%s - callback must be provided", __func__);
+    LOG(ERROR) << StringPrintf("%s; callback must be provided", __func__);
     return CE_T4T_AID_HANDLE_INVALID;
   }
 
   for (xx = 0; xx < CE_T4T_MAX_REG_AID; xx++) {
     if ((p_t4t->reg_aid[xx].aid_len == aid_len) &&
         (!(memcmp(p_t4t->reg_aid[xx].aid, p_aid, aid_len)))) {
-      LOG(ERROR) << StringPrintf("%s - already registered", __func__);
+      LOG(ERROR) << StringPrintf("%s; already registered", __func__);
       return CE_T4T_AID_HANDLE_INVALID;
     }
   }
@@ -966,11 +977,11 @@ tCE_T4T_AID_HANDLE CE_T4tRegisterAID(uint8_t aid_len, uint8_t* p_aid,
   }
 
   if (xx >= CE_T4T_MAX_REG_AID) {
-    LOG(ERROR) << StringPrintf("%s - No resource", __func__);
+    LOG(ERROR) << StringPrintf("%s; No resource", __func__);
     return CE_T4T_AID_HANDLE_INVALID;
   } else {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - handle 0x%02x registered", __func__, xx);
+        << StringPrintf("%s; handle 0x%02x registered", __func__, xx);
   }
 
   return (xx);
@@ -988,14 +999,15 @@ tCE_T4T_AID_HANDLE CE_T4tRegisterAID(uint8_t aid_len, uint8_t* p_aid,
 extern void CE_T4tDeregisterAID(tCE_T4T_AID_HANDLE aid_handle) {
   tCE_T4T_MEM* p_t4t = &ce_cb.mem.t4t;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("handle 0x%02x", aid_handle);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; handle 0x%02x", __func__, aid_handle);
 
   /* Check if deregistering wildcard AID */
   if (aid_handle == CE_T4T_WILDCARD_AID_HANDLE) {
     if (p_t4t->p_wildcard_aid_cback != nullptr) {
       p_t4t->p_wildcard_aid_cback = nullptr;
     } else {
-      LOG(ERROR) << StringPrintf("Invalid handle");
+      LOG(ERROR) << StringPrintf("%s; Invalid handle", __func__);
     }
     return;
   }
@@ -1003,7 +1015,7 @@ extern void CE_T4tDeregisterAID(tCE_T4T_AID_HANDLE aid_handle) {
   /* Deregister AID */
   if ((aid_handle >= CE_T4T_MAX_REG_AID) ||
       (p_t4t->reg_aid[aid_handle].aid_len == 0)) {
-    LOG(ERROR) << StringPrintf("Invalid handle");
+    LOG(ERROR) << StringPrintf("%s, Invalid handle", __func__);
   } else {
     p_t4t->reg_aid[aid_handle].aid_len = 0;
     p_t4t->reg_aid[aid_handle].p_cback = nullptr;

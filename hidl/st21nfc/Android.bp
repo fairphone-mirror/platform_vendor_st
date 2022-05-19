@@ -15,11 +15,13 @@
 cc_library_shared{
   name : "nfc_nci.st21nfc.st",
   defaults : ["hidl_defaults"],
-  proprietary : true,
+  vendor : true,
+  owner: "st",
 
   export_include_dirs : [
     "include",
     "gki/ulinux",
+    "hal",
   ],
 
   whole_static_libs : [
@@ -40,7 +42,8 @@ cc_library_shared{
 cc_library_static {
 name:
   "nfc_nci.st21nfc.st.static", defaults : ["hidl_defaults"],
-                                               proprietary : true,
+                                               vendor : true,
+                                               owner: "st",
 
                                                              cflags :
       [
@@ -59,6 +62,7 @@ name:
         "hal/halcore.cc",
         "hal_wrapper.cc",
         "hal/hal_fd.cc",
+        "hal/hal_auth.cc",
         "hal/loader_st21nfcd_RA7.c",
         "hal/loader_st21nfcd_RA9.c",
       ],

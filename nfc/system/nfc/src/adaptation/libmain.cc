@@ -85,28 +85,28 @@ extern void nfa_nv_co_read(uint8_t* pBuffer, uint16_t nbytes, uint8_t block) {
   std::string filename = getFilenameForBlock(block);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s: buffer len=%u; file=%s", __func__, nbytes, filename.c_str());
+      "%s; buffer len=%u; file=%s", __func__, nbytes, filename.c_str());
   int fileStream = open(filename.c_str(), O_RDONLY);
   if (fileStream >= 0) {
     uint16_t checksum = 0;
     size_t checkSumRdData = read(fileStream, &checksum, sizeof(checksum));
     if (checkSumRdData <= 0) {
-      LOG(ERROR) << StringPrintf("%s: failed to read checksum, errno = 0x%02x",
+      LOG(ERROR) << StringPrintf("%s; failed to read checksum, errno = 0x%02x",
                                  __func__, errno);
     }
     size_t actualReadData = read(fileStream, pBuffer, nbytes);
     close(fileStream);
     if (actualReadData > 0) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: data size=%zu", __func__, actualReadData);
+          << StringPrintf("%s; data size=%zu", __func__, actualReadData);
       nfa_nv_ci_read(actualReadData, NFA_NV_CO_OK, block);
     } else {
-      LOG(ERROR) << StringPrintf("%s: fail to read", __func__);
+      LOG(ERROR) << StringPrintf("%s; fail to read", __func__);
       nfa_nv_ci_read(0, NFA_NV_CO_FAIL, block);
     }
   } else {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: fail to open", __func__);
+        << StringPrintf("%s; fail to open", __func__);
     nfa_nv_ci_read(0, NFA_NV_CO_FAIL, block);
   }
 }
@@ -135,7 +135,7 @@ extern void nfa_nv_co_write(const uint8_t* pBuffer, uint16_t nbytes,
   std::string filename = getFilenameForBlock(block);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s: bytes=%u; file=%s", __func__, nbytes, filename.c_str());
+      "%s; bytes=%u; file=%s", __func__, nbytes, filename.c_str());
 
   int fileStream =
       open(filename.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
@@ -144,17 +144,17 @@ extern void nfa_nv_co_write(const uint8_t* pBuffer, uint16_t nbytes,
     size_t actualWrittenCrc = write(fileStream, &checksum, sizeof(checksum));
     size_t actualWrittenData = write(fileStream, pBuffer, nbytes);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: %zu bytes written", __func__, actualWrittenData);
+        << StringPrintf("%s; %zu bytes written", __func__, actualWrittenData);
     if ((actualWrittenData == nbytes) &&
         (actualWrittenCrc == sizeof(checksum))) {
       nfa_nv_ci_write(NFA_NV_CO_OK);
     } else {
-      LOG(ERROR) << StringPrintf("%s: fail to write", __func__);
+      LOG(ERROR) << StringPrintf("%s; fail to write", __func__);
       nfa_nv_ci_write(NFA_NV_CO_FAIL);
     }
     close(fileStream);
   } else {
-    LOG(ERROR) << StringPrintf("%s: fail to open, error = %d", __func__, errno);
+    LOG(ERROR) << StringPrintf("%s; fail to open, error = %d", __func__, errno);
     nfa_nv_ci_write(NFA_NV_CO_FAIL);
   }
 }
@@ -180,26 +180,26 @@ void delete_stack_non_volatile_store(bool forceDelete) {
 
   if (remove(getFilenameForBlock(DH_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
-        "%s: fail to delete DH_NV_BLOCK file, errno = 0x%02X", __func__, errno);
+        "%s; fail to delete DH_NV_BLOCK file, errno = 0x%02X", __func__, errno);
   }
   if (remove(getFilenameForBlock(HC_F2_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
-        "%s: fail to delete HC_F2_NV_BLOCK file, errno = 0x%02X", __func__,
+        "%s; fail to delete HC_F2_NV_BLOCK file, errno = 0x%02X", __func__,
         errno);
   }
   if (remove(getFilenameForBlock(HC_F3_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
-        "%s: fail to delete HC_F3_NV_BLOCK file, errno = 0x%02X", __func__,
+        "%s; fail to delete HC_F3_NV_BLOCK file, errno = 0x%02X", __func__,
         errno);
   }
   if (remove(getFilenameForBlock(HC_F4_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
-        "%s: fail to delete HC_F4_NV_BLOCK file, errno = 0x%02X", __func__,
+        "%s; fail to delete HC_F4_NV_BLOCK file, errno = 0x%02X", __func__,
         errno);
   }
   if (remove(getFilenameForBlock(HC_F5_NV_BLOCK).c_str())) {
     LOG(ERROR) << StringPrintf(
-        "%s: fail to delete HC_F5_NV_BLOCK file, errno = 0x%02X", __func__,
+        "%s; fail to delete HC_F5_NV_BLOCK file, errno = 0x%02X", __func__,
         errno);
   }
 }

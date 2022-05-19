@@ -70,28 +70,27 @@ const tNFA_EE_SM_ACT nfa_ee_actions[] = {
     nfa_ee_api_send_data,       /* NFA_EE_API_SEND_DATA_EVT     */
     nfa_ee_api_disconnect,      /* NFA_EE_API_DISCONNECT_EVT    */
 #ifdef ST21NFC
-    nfa_ee_api_power_ctrl,          /* NFA_EE_API_POWER_CTRL_EVT    */
     nfa_ee_api_force_routing,       /* NFA_EE_API_FORCE_ROUTING_EVT    */
     nfa_ee_api_stop_force_routing,  /* NFA_EE_API_STOP_FORCE_ROUTING_EVT    */
     nfa_ee_api_clear_routing_table, /* NFA_EE_API_CLEAR_ROUTING_TABLE_EVT */
-    nfa_ee_api_default_aid_routing, /* NFA_EE_API_DEFAULT_AID_ROUTE_EVT */
 #endif
-    nfa_ee_nci_disc_rsp,     /* NFA_EE_NCI_DISC_RSP_EVT      */
-    nfa_ee_nci_disc_ntf,     /* NFA_EE_NCI_DISC_NTF_EVT      */
-    nfa_ee_nci_mode_set_rsp, /* NFA_EE_NCI_MODE_SET_RSP_EVT  */
+    nfa_ee_api_pwr_and_link_ctrl, /* NFA_EE_API_PWR_AND_LINK_CTRL_EVT */
+    nfa_ee_nci_disc_rsp,          /* NFA_EE_NCI_DISC_RSP_EVT      */
+    nfa_ee_nci_disc_ntf,          /* NFA_EE_NCI_DISC_NTF_EVT      */
+    nfa_ee_nci_mode_set_rsp,      /* NFA_EE_NCI_MODE_SET_RSP_EVT  */
 #ifdef ST21NFC
-    nfa_ee_nci_power_ctrl_rsp,    /* NFA_EE_NCI_POWER_CTRL_EVT */
     nfa_ee_nci_force_routing_rsp, /* NFA_EE_NCI_FORCE_ROUTING_EVT    */
 #endif
-    nfa_ee_nci_conn,            /* NFA_EE_NCI_CONN_EVT          */
-    nfa_ee_nci_conn,            /* NFA_EE_NCI_DATA_EVT          */
-    nfa_ee_nci_action_ntf,      /* NFA_EE_NCI_ACTION_NTF_EVT    */
-    nfa_ee_nci_disc_req_ntf,    /* NFA_EE_NCI_DISC_REQ_NTF_EVT  */
-    nfa_ee_nci_wait_rsp,        /* NFA_EE_NCI_WAIT_RSP_EVT      */
-    nfa_ee_rout_timeout,        /* NFA_EE_ROUT_TIMEOUT_EVT      */
-    nfa_ee_discv_timeout,       /* NFA_EE_DISCV_TIMEOUT_EVT     */
-    nfa_ee_lmrt_to_nfcc,        /* NFA_EE_CFG_TO_NFCC_EVT       */
-    nfa_ee_nci_nfcee_status_ntf /*NFA_EE_NCI_NFCEE_STATUS_NTF_EVT*/
+    nfa_ee_nci_conn,             /* NFA_EE_NCI_CONN_EVT          */
+    nfa_ee_nci_conn,             /* NFA_EE_NCI_DATA_EVT          */
+    nfa_ee_nci_action_ntf,       /* NFA_EE_NCI_ACTION_NTF_EVT    */
+    nfa_ee_nci_disc_req_ntf,     /* NFA_EE_NCI_DISC_REQ_NTF_EVT  */
+    nfa_ee_nci_wait_rsp,         /* NFA_EE_NCI_WAIT_RSP_EVT      */
+    nfa_ee_rout_timeout,         /* NFA_EE_ROUT_TIMEOUT_EVT      */
+    nfa_ee_discv_timeout,        /* NFA_EE_DISCV_TIMEOUT_EVT     */
+    nfa_ee_lmrt_to_nfcc,         /* NFA_EE_CFG_TO_NFCC_EVT       */
+    nfa_ee_nci_nfcee_status_ntf, /*NFA_EE_NCI_NFCEE_STATUS_NTF_EVT*/
+    nfa_ee_pwr_and_link_ctrl_rsp /* NFA_EE_PWR_CONTROL_EVT */
 };
 
 /*******************************************************************************
@@ -119,10 +118,6 @@ void nfa_ee_init(void) {
   nfa_ee_cb.ecb[NFA_EE_CB_4_DH].ee_status = NFC_NFCEE_STATUS_ACTIVE;
   nfa_ee_cb.ecb[NFA_EE_CB_4_DH].nfcee_id = NFC_DH_ID;
 
-#ifdef ST21NFC
-  nfa_ee_cb.default_aid_route = NFA_EE_INVALID;
-#endif
-
   /* register message handler on NFA SYS */
   nfa_sys_register(NFA_ID_EE, &nfa_ee_sys_reg);
 }
@@ -137,8 +132,6 @@ void nfa_ee_init(void) {
 **
 *******************************************************************************/
 void nfa_ee_sys_enable(void) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
-
   nfa_ee_cb.route_block_control = 0x00;
 
   if (NfcConfig::hasKey(NAME_NFA_AID_BLOCK_ROUTE)) {
@@ -146,10 +139,41 @@ void nfa_ee_sys_enable(void) {
     if ((retlen == 0x01) && (NFC_GetNCIVersion() == NCI_VERSION_2_0)) {
       nfa_ee_cb.route_block_control = NCI_ROUTE_QUAL_BLOCK_ROUTE;
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - nfa_ee_cb.route_block_control=0x%x", __func__,
+          << StringPrintf("%s; nfa_ee_cb.route_block_control=0x%x", __func__,
                           nfa_ee_cb.route_block_control);
     }
   }
+
+#ifdef ST21NFC
+  int xx;
+  int max_aid_cfg_length = nfa_ee_find_max_aid_cfg_len();
+  int max_aid_entries = max_aid_cfg_length / NFA_MIN_AID_LEN + 1;
+
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; max_aid_cfg_length: %d and max_aid_entries: %d",
+                      __func__, max_aid_cfg_length, max_aid_entries);
+
+  for (xx = 0; xx < NFA_EE_NUM_ECBS; xx++) {
+    nfa_ee_cb.ecb[xx].aid_len = (uint8_t*)GKI_getbuf(max_aid_entries);
+    nfa_ee_cb.ecb[xx].aid_pwr_cfg = (uint8_t*)GKI_getbuf(max_aid_entries);
+    nfa_ee_cb.ecb[xx].aid_rt_info = (uint8_t*)GKI_getbuf(max_aid_entries);
+    nfa_ee_cb.ecb[xx].aid_info = (uint8_t*)GKI_getbuf(max_aid_entries);
+    nfa_ee_cb.ecb[xx].aid_cfg = (uint8_t*)GKI_getbuf(max_aid_cfg_length);
+    if ((NULL != nfa_ee_cb.ecb[xx].aid_len) &&
+        (NULL != nfa_ee_cb.ecb[xx].aid_pwr_cfg) &&
+        (NULL != nfa_ee_cb.ecb[xx].aid_info) &&
+        (NULL != nfa_ee_cb.ecb[xx].aid_cfg)) {
+      memset(nfa_ee_cb.ecb[xx].aid_len, 0, max_aid_entries);
+      memset(nfa_ee_cb.ecb[xx].aid_pwr_cfg, 0, max_aid_entries);
+      memset(nfa_ee_cb.ecb[xx].aid_rt_info, 0, max_aid_entries);
+      memset(nfa_ee_cb.ecb[xx].aid_info, 0, max_aid_entries);
+      memset(nfa_ee_cb.ecb[xx].aid_cfg, 0, max_aid_cfg_length);
+    } else {
+      LOG(ERROR) << StringPrintf("%s; GKI_getbuf allocation for ECB failed !",
+                                 __func__);
+    }
+  }
+#endif
 
   if (nfa_ee_max_ee_cfg) {
     /* collect NFCEE information */
@@ -178,7 +202,7 @@ void nfa_ee_restore_one_ecb(tNFA_EE_ECB* p_cb) {
   tNFA_EE_NCI_MODE_SET ee_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - nfcee_id:0x%x, ecb_flags:0x%x ee_status:0x%x "
+      "%s; nfcee_id:0x%x, ecb_flags:0x%x ee_status:0x%x "
       "ee_old_status: 0x%x",
       __func__, p_cb->nfcee_id, p_cb->ecb_flags, p_cb->ee_status,
       p_cb->ee_old_status);
@@ -240,7 +264,7 @@ void nfa_ee_proc_nfcc_power_mode(uint8_t nfcc_power_mode) {
   bool proc_complete = true;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - nfcc_power_mode=%d", __func__, nfcc_power_mode);
+      << StringPrintf("%s; nfcc_power_mode=%d", __func__, nfcc_power_mode);
   /* if NFCC power state is change to full power */
   if (nfcc_power_mode == NFA_DM_PWR_MODE_FULL) {
     if (nfa_ee_max_ee_cfg) {
@@ -376,15 +400,15 @@ void nfa_ee_proc_evt(tNFC_RESPONSE_EVT event, void* p_data) {
     case NFC_NFCEE_FORCE_ROUTING_REVT:
       int_event = NFA_EE_NCI_FORCE_ROUTING_EVT;
       break;
+#endif
 
     case NFC_NFCEE_PL_CONTROL_REVT:
-      int_event = NFA_EE_NCI_POWER_CTRL_EVT;
+      int_event = NFA_EE_PWR_CONTROL_EVT;
       break;
-#endif
   }
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "nfa_ee_proc_evt: event=0x%02x int_event:0x%x", event, int_event);
+      "%s; event=0x%02x int_event:0x%x", __func__, event, int_event);
   if (int_event) {
     cbk.hdr.event = int_event;
     cbk.p_data = p_data;
@@ -427,7 +451,8 @@ uint8_t nfa_ee_ecb_to_mask(tNFA_EE_ECB* p_cb) {
 tNFA_EE_ECB* nfa_ee_find_ecb(uint8_t nfcee_id) {
   uint32_t xx;
   tNFA_EE_ECB *p_ret = nullptr, *p_cb;
-  DLOG_IF(INFO, nfc_debug_enabled) << __func__;
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; nfcee_id=0x%02x", __func__, nfcee_id);
 
   if (nfcee_id == NFC_DH_ID) {
     p_ret = &nfa_ee_cb.ecb[NFA_EE_CB_4_DH];
@@ -494,6 +519,16 @@ void nfa_ee_sys_disable(void) {
       nfa_ee_api_deregister(&msg);
     }
   }
+
+#ifdef ST21NFC
+  for (xx = 0; xx < NFA_EE_NUM_ECBS; xx++) {
+    GKI_freebuf(nfa_ee_cb.ecb[xx].aid_len);
+    GKI_freebuf(nfa_ee_cb.ecb[xx].aid_pwr_cfg);
+    GKI_freebuf(nfa_ee_cb.ecb[xx].aid_rt_info);
+    GKI_freebuf(nfa_ee_cb.ecb[xx].aid_info);
+    GKI_freebuf(nfa_ee_cb.ecb[xx].aid_cfg);
+  }
+#endif
 
   nfa_ee_cb.num_ee_expecting = 0;
   p_cb = nfa_ee_cb.ecb;
@@ -625,6 +660,8 @@ static std::string nfa_ee_sm_evt_2_str(uint16_t event) {
       return "API_SEND_DATA";
     case NFA_EE_API_DISCONNECT_EVT:
       return "API_DISCONNECT";
+    case NFA_EE_API_PWR_AND_LINK_CTRL_EVT:
+      return "NFA_EE_API_PWR_AND_LINK_CTRL_EVT";
     case NFA_EE_NCI_DISC_RSP_EVT:
       return "NCI_DISC_RSP";
     case NFA_EE_NCI_DISC_NTF_EVT:
@@ -632,18 +669,12 @@ static std::string nfa_ee_sm_evt_2_str(uint16_t event) {
     case NFA_EE_NCI_MODE_SET_RSP_EVT:
       return "NCI_MODE_SET";
 #ifdef ST21NFC
-    case NFA_EE_API_POWER_CTRL_EVT:
-      return "NFA_EE_API_POWER_CTRL_EVT";
-    case NFA_EE_NCI_POWER_CTRL_EVT:
-      return "NFA_EE_NCI_POWER_CTRL_EVT";
     case NFA_EE_API_FORCE_ROUTING_EVT:
       return "NFA_EE_API_FORCE_ROUTING_EVT";
     case NFA_EE_API_STOP_FORCE_ROUTING_EVT:
       return "NFA_EE_API_STOP_FORCE_ROUTING_EVT";
     case NFA_EE_NCI_FORCE_ROUTING_EVT:
       return "NFA_EE_NCI_FORCE_ROUTING_EVT";
-    case NFA_EE_API_DEFAULT_AID_ROUTE_EVT:
-      return "NFA_EE_API_DEFAULT_AID_ROUTE_EVT";
 #endif
     case NFA_EE_NCI_CONN_EVT:
       return "NCI_CONN";
@@ -661,6 +692,8 @@ static std::string nfa_ee_sm_evt_2_str(uint16_t event) {
       return "NFA_EE_DISCV_TIMEOUT_EVT";
     case NFA_EE_CFG_TO_NFCC_EVT:
       return "CFG_TO_NFCC";
+    case NFA_EE_PWR_CONTROL_EVT:
+      return "NFA_EE_PWR_CONTROL_EVT";
     default:
       return "Unknown";
   }
@@ -680,7 +713,7 @@ bool nfa_ee_evt_hdlr(NFC_HDR* p_msg) {
   bool act = false;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Event %s(0x%02x), State: %s(%d)", __func__,
+      "%s; Event %s(0x%02x), State: %s(%d)", __func__,
       nfa_ee_sm_evt_2_str(p_msg->event).c_str(), p_msg->event,
       nfa_ee_sm_st_2_str(nfa_ee_cb.em_state).c_str(), nfa_ee_cb.em_state);
 
@@ -728,7 +761,7 @@ bool nfa_ee_evt_hdlr(NFC_HDR* p_msg) {
 *******************************************************************************/
 void nfa_ee_clear_proto_info(uint8_t hci_id) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("nfa_ee_clear_proto_info() - hci_id = 0x%02X", hci_id);
+      << StringPrintf("%s; hci_id = 0x%02X", __func__, hci_id);
   tNFA_EE_ECB* p_ret = nullptr;
   int i, j;
   uint8_t nfceeId = 0xff;
@@ -749,10 +782,10 @@ void nfa_ee_clear_proto_info(uint8_t hci_id) {
                (p_ret->lf_protocol != 0))) {
             nfceeId = nfa_ee_cb.ecb[i].nfcee_id;
             DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                "nfa_ee_clear_proto_info() - Found matching NFCEE ID 0x%02X "
+                "%s; Found matching NFCEE ID 0x%02X "
                 "for hci_id "
                 "0x%02X",
-                nfceeId, hci_id);
+                __func__, nfceeId, hci_id);
           }
         }
       }
@@ -765,9 +798,9 @@ void nfa_ee_clear_proto_info(uint8_t hci_id) {
     p_ret->lf_protocol = 0;
   } else {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "nfa_ee_clear_proto_info() - No matching entry found for hci_id "
+        "%s; No matching entry found for hci_id "
         "0x%02X!!!",
-        hci_id);
+        __func__, hci_id);
   }
 
   // If NFCEE was deactivated, report to service to update RT

@@ -87,7 +87,7 @@ void* gki_task_entry(void* params) {
   pthread_t thread_id = pthread_self();
   gki_pthread_info_t* p_pthread_info = (gki_pthread_info_t*)params;
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "gki_task_entry task_id=%i, thread_id=%lx/%lx, pCond/pMutex=%p/%p",
+      "%s; task_id=%i, thread_id=%lx/%lx, pCond/pMutex=%p/%p", __func__,
       p_pthread_info->task_id, gki_cb.os.thread_id[p_pthread_info->task_id],
       pthread_self(), p_pthread_info->pCond, p_pthread_info->pMutex);
 
@@ -95,8 +95,8 @@ void* gki_task_entry(void* params) {
   /* Call the actual thread entry point */
   (p_pthread_info->task_entry)(p_pthread_info->params);
 
-  LOG(ERROR) << StringPrintf("gki_task task_id=%i terminating",
-                             p_pthread_info->task_id);
+  LOG(WARNING) << StringPrintf("%s; task_id=%i terminating", __func__,
+                               p_pthread_info->task_id);
   gki_cb.os.thread_id[p_pthread_info->task_id] = 0;
 
   return nullptr;
@@ -118,12 +118,14 @@ void GKI_init(void) {
   pthread_mutexattr_t attr;
   tGKI_OS* p_os;
 
-  memset(&gki_cb, 0, sizeof(gki_cb));
-
   gki_buffer_init();
   gki_timers_init();
+#ifdef ST21NFC
+  static struct tms st;
+  gki_cb.com.OSTicks = (uint32_t)times(&st);
+#else
   gki_cb.com.OSTicks = (uint32_t)times(nullptr);
-
+#endif
   pthread_mutexattr_init(&attr);
 
 #ifndef __CYGWIN__
@@ -197,12 +199,12 @@ uint8_t GKI_create_task(TASKPTR task_entry, uint8_t task_id, int8_t* taskname,
   pthread_condattr_init(&attr);
   pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "GKI_create_task func=0x%p  id=%d  name=%s  stack=0x%p  stackSize=%d",
+      "%s; func=0x%p  id=%d  name=%s  stack=0x%p  stackSize=%d", __func__,
       task_entry, task_id, taskname, stack, stacksize);
 
   if (task_id >= GKI_MAX_TASKS) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("Error! task ID > max task allowed");
+        << StringPrintf("%s; Error! task ID > max task allowed", __func__);
 
 #ifdef ST21NFC
     pthread_condattr_destroy(&attr);
@@ -227,8 +229,9 @@ uint8_t GKI_create_task(TASKPTR task_entry, uint8_t task_id, int8_t* taskname,
 #if (FALSE == GKI_PTHREAD_JOINABLE)
   pthread_attr_setdetachstate(&attr1, PTHREAD_CREATE_DETACHED);
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "GKI creating task %i, pCond/pMutex=%p/%p", task_id, pCondVar, pMutex);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; GKI creating task %i, pCond/pMutex=%p/%p", __func__,
+                      task_id, pCondVar, pMutex);
 #else
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("GKI creating JOINABLE task %i", task_id);
@@ -253,8 +256,8 @@ uint8_t GKI_create_task(TASKPTR task_entry, uint8_t task_id, int8_t* taskname,
 #endif
 
   if (ret != 0) {
-    DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("pthread_create failed(%d), %s!", ret, taskname);
+    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s; pthread_create failed(%d), %s!", __func__, ret, taskname);
     return GKI_FAILURE;
   }
 
@@ -329,8 +332,8 @@ void GKI_shutdown(void) {
             << StringPrintf("FAILED: result: %d", result);
       }
 #endif
-      DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("task %s dead", gki_cb.com.OSTName[task_id - 1]);
+      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+          "%s; task %s dead", __func__, gki_cb.com.OSTName[task_id - 1]);
       GKI_exit_task(task_id - 1);
     }
   }
@@ -370,9 +373,9 @@ void GKI_shutdown(void) {
 
 /*******************************************************************************
  **
- ** Function        GKI_run
+ ** Function        gki_system_tick_start_stop_cback
  **
- ** Description     This function runs a task
+ ** Description     This function starts or stops timer
  **
  ** Parameters:     start: TRUE start system tick (again), FALSE stop
  **
@@ -450,7 +453,7 @@ void timer_thread(signed long id) {
 **                  should be empty.
 *******************************************************************************/
 void GKI_run(__attribute__((unused)) void* p_task_id) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s enter", __func__);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
   struct timespec delay;
   int err = 0;
   volatile int* p_run_cond = &gki_cb.os.no_timer_suspend;
@@ -464,7 +467,7 @@ void GKI_run(__attribute__((unused)) void* p_task_id) {
    * in any GKI/BTA/BTU this should save power when BTLD is idle! */
   GKI_timer_queue_register_callback(gki_system_tick_start_stop_cback);
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("Start/Stop GKI_timer_update_registered!");
+      << StringPrintf("%s; Start/Stop GKI_timer_update_registered!", __func__);
 #endif
 
 #ifdef NO_GKI_RUN_RETURN
@@ -485,8 +488,8 @@ void GKI_run(__attribute__((unused)) void* p_task_id) {
 #ifdef ST21NFC
   rtask = GKI_get_taskid();
 #endif
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_run, run_cond(%p)=%d ", p_run_cond, *p_run_cond);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s; run_cond(%p)=%d ", __func__, p_run_cond, *p_run_cond);
   for (; GKI_TIMER_TICK_EXIT_COND != *p_run_cond;) {
     do {
       /* adjust hear bit tick in btld by changning TICKS_PER_SEC!!!!! this
@@ -519,7 +522,7 @@ void GKI_run(__attribute__((unused)) void* p_task_id) {
     if (gki_cb.com.OSRdyTbl[rtask] == TASK_DEAD) {
       gki_cb.com.OSWaitEvt[rtask] = 0;
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "GKI_run TASK_DEAD received. exit thread %d...", rtask);
+          "%s; TASK_DEAD received. exit thread %d...", __func__, rtask);
       gki_cb.os.thread_id[rtask] = 0;
       break;
     }
@@ -545,7 +548,7 @@ void GKI_run(__attribute__((unused)) void* p_task_id) {
   pthread_mutex_unlock(&gki_cb.os.gki_end_mutex);
 #endif
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s exit", __func__);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
 }
 
 /*******************************************************************************
@@ -600,7 +603,7 @@ uint16_t GKI_wait(uint16_t flag, uint32_t timeout) {
 
   rtask = GKI_get_taskid();
   if (rtask >= GKI_MAX_TASKS) {
-    LOG(ERROR) << StringPrintf("%s() Exiting thread; rtask %d >= %d", __func__,
+    LOG(ERROR) << StringPrintf("%s; Exiting thread; rtask %d >= %d", __func__,
                                rtask, GKI_MAX_TASKS);
     return EVENT_MASK(GKI_SHUTDOWN_EVT);
   }
@@ -609,7 +612,7 @@ uint16_t GKI_wait(uint16_t flag, uint32_t timeout) {
   if (p_pthread_info->pCond != nullptr && p_pthread_info->pMutex != nullptr) {
     int ret;
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("GKI_wait task=%i, pCond/pMutex = %p/%p", rtask,
+        << StringPrintf("%s; task=%i, pCond/pMutex = %p/%p", __func__, rtask,
                         p_pthread_info->pCond, p_pthread_info->pMutex);
     ret = pthread_mutex_lock(p_pthread_info->pMutex);
     ret = pthread_cond_signal(p_pthread_info->pCond);
@@ -696,8 +699,8 @@ uint16_t GKI_wait(uint16_t flag, uint32_t timeout) {
       /* unlock thread_evt_mutex as pthread_cond_wait() does auto lock when cond
        * is met */
       pthread_mutex_unlock(&gki_cb.os.thread_evt_mutex[rtask]);
-      LOG(ERROR) << StringPrintf("GKI TASK_DEAD received. exit thread %d...",
-                                 rtask);
+      LOG(WARNING) << StringPrintf(
+          "%s; GKI TASK_DEAD received. exit thread %d...", __func__, rtask);
 
       gki_cb.os.thread_id[rtask] = 0;
       return (EVENT_MASK(GKI_SHUTDOWN_EVT));
@@ -739,7 +742,7 @@ void GKI_delay(uint32_t timeout) {
   int err;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_delay %d %d", rtask, timeout);
+      << StringPrintf("%s; %d %d", __func__, rtask, timeout);
 
   delay.tv_sec = timeout / 1000;
   delay.tv_nsec = 1000 * 1000 * (timeout % 1000);
@@ -759,7 +762,7 @@ void GKI_delay(uint32_t timeout) {
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_delay %d %d done", rtask, timeout);
+      << StringPrintf("%s; %d %d done", __func__, rtask, timeout);
   return;
 }
 
@@ -818,9 +821,7 @@ uint8_t GKI_send_event(uint8_t task_id, uint16_t event) {
 *******************************************************************************/
 uint8_t GKI_isend_event(uint8_t task_id, uint16_t event) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_isend_event %d %x", task_id, event);
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_isend_event %d %x done", task_id, event);
+      << StringPrintf("%s; %d %x done", __func__, task_id, event);
   return GKI_send_event(task_id, event);
 }
 
@@ -867,12 +868,11 @@ uint8_t GKI_get_taskid(void) {
 **
 *******************************************************************************/
 int8_t* GKI_map_taskname(uint8_t task_id) {
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_map_taskname %d", task_id);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; %d", __func__, task_id);
 
   if (task_id < GKI_MAX_TASKS) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "GKI_map_taskname %d %s done", task_id, gki_cb.com.OSTName[task_id]);
+        "%s; %d %s done", __func__, task_id, gki_cb.com.OSTName[task_id]);
     return (gki_cb.com.OSTName[task_id]);
   } else if (task_id == GKI_MAX_TASKS) {
     return (gki_cb.com.OSTName[GKI_get_taskid()]);
@@ -946,14 +946,11 @@ void GKI_exception(uint16_t code, std::string msg) {
                                gki_cb.com.OSRdyTbl[task_id]);
   }
 
-  LOG(ERROR) << StringPrintf("%d %s", code, msg.c_str());
   LOG(ERROR) << StringPrintf(
       "********************************************************************");
   LOG(ERROR) << StringPrintf("* %d %s", code, msg.c_str());
   LOG(ERROR) << StringPrintf(
       "********************************************************************");
-
-  LOG(ERROR) << StringPrintf("%d %s done", code, msg.c_str());
 
   return;
 }
@@ -980,7 +977,12 @@ int8_t* GKI_get_time_stamp(int8_t* tbuf) {
   uint32_t h_time;
   int8_t* p_out = tbuf;
 
-  gki_cb.com.OSTicks = times(nullptr);
+#ifdef ST21NFC
+  static struct tms st;
+  gki_cb.com.OSTicks = (uint32_t)times(&st);
+#else
+  gki_cb.com.OSTicks = (uint32_t)times(nullptr);
+#endif
   ms_time = GKI_TICKS_TO_MS(gki_cb.com.OSTicks);
   s_time = ms_time / 100; /* 100 Ticks per second */
   m_time = s_time / 60;
@@ -1082,10 +1084,7 @@ void GKI_os_free(void* p_mem) {
 *******************************************************************************/
 uint8_t GKI_suspend_task(uint8_t task_id) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_suspend_task %d - NOT implemented", task_id);
-
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_suspend_task %d done", task_id);
+      << StringPrintf("%s; %d done (not implemented)", __func__, task_id);
 
   return (GKI_SUCCESS);
 }
@@ -1107,10 +1106,7 @@ uint8_t GKI_suspend_task(uint8_t task_id) {
 *******************************************************************************/
 uint8_t GKI_resume_task(uint8_t task_id) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_resume_task %d - NOT implemented", task_id);
-
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_resume_task %d done", task_id);
+      << StringPrintf("%s; %d done (not implemented)", __func__, task_id);
 
   return (GKI_SUCCESS);
 }
@@ -1148,7 +1144,7 @@ void GKI_exit_task(uint8_t task_id) {
   // GKI_send_event(task_id, EVENT_MASK(GKI_SHUTDOWN_EVT));
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("GKI_exit_task %d done", task_id);
+      << StringPrintf("%s; %d done", __func__, task_id);
   return;
 }
 
@@ -1167,7 +1163,7 @@ void GKI_exit_task(uint8_t task_id) {
 **
 *******************************************************************************/
 void GKI_sched_lock(void) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("GKI_sched_lock");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
   GKI_disable();
   return;
 }
@@ -1187,7 +1183,7 @@ void GKI_sched_lock(void) {
 **
 *******************************************************************************/
 void GKI_sched_unlock(void) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("GKI_sched_unlock");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
   GKI_enable();
 }
 

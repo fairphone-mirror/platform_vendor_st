@@ -33,6 +33,7 @@
 extern void HalCoreCallback(void* context, uint32_t event, const void* d,
                             size_t length);
 extern bool I2cOpenLayer(void* dev, HAL_CALLBACK callb, HALHANDLE* pHandle);
+extern void i2cSetTimeBetweenCmds(int ms);
 
 typedef struct {
   struct nfc_nci_device nci_device;  // nci_device must be first struct member
@@ -43,7 +44,7 @@ typedef struct {
   nfc_stack_callback_t* p_cback_unwrap;
 } st21nfc_dev_t;
 
-const char* halVersion = "ST21NFC HAL1.2C Version 3.2.13";
+const char* halVersion = "ST21NFC HAL1.2C Version 120-20220402-22W12p1";
 
 uint8_t cmd_set_nfc_mode_enable[] = {0x2f, 0x02, 0x02, 0x02, 0x01};
 uint8_t hal_is_closed = 1;
@@ -51,6 +52,7 @@ pthread_mutex_t hal_mtx = PTHREAD_MUTEX_INITIALIZER;
 st21nfc_dev_t dev;
 uint8_t hal_dta_state = 0;
 int nfc_mode = 0;
+int delay_in_raw_mode = 20;
 
 using namespace android::hardware::nfc::V1_1;
 using namespace android::hardware::nfc::V1_2;
@@ -287,7 +289,9 @@ int StNfc_hal_open(nfc_stack_callback_t* p_cback,
   (void)pthread_mutex_lock(&hal_mtx);
 
   if (!hal_is_closed) {
-    hal_wrapper_close(0, nfc_mode);
+    // hal_wrapper_close(0, nfc_mode);
+    (void)pthread_mutex_unlock(&hal_mtx);
+    return 0;
   }
 
   dev.p_cback = p_cback;  // will be replaced by wrapper version
@@ -359,6 +363,29 @@ int StNfc_hal_write(uint16_t data_len, const uint8_t* p_data) {
     }
   }
 
+  // entering RAW mode ?
+  {
+#define PROP_CTRL_RF_RAW_MODE_CMD 0x13
+    uint8_t ENTER_RAW_MODE_PREFIX[] = {0x2f, 0x02, 0x02,
+                                       PROP_CTRL_RF_RAW_MODE_CMD};
+    if (data_len == 5 &&
+        !memcmp(p_data, ENTER_RAW_MODE_PREFIX, sizeof(ENTER_RAW_MODE_PREFIX))) {
+      if (p_data[4] == 0x01) {
+        // Limit the rate
+        unsigned long num;
+        if (GetNumValue(NAME_STNFC_CMD_DELAY_IN_RAWMODE_MS, &num,
+                        sizeof(num))) {
+          delay_in_raw_mode = (int)num;
+        }
+        i2cSetTimeBetweenCmds(delay_in_raw_mode);
+
+      } else {
+        // remove the limit
+        i2cSetTimeBetweenCmds(0);
+      }
+    }
+  }
+
   // Identify if ST stack is the client by matching the RF_FIELD_INFO param
   // set during the initialization.
   {
@@ -415,9 +442,10 @@ int StNfc_hal_close(int nfc_mode_value) {
     return 1;
   }
   hal_is_closed = 1;
-  (void)pthread_mutex_unlock(&hal_mtx);
 
   hal_dta_state = 0;
+
+  (void)pthread_mutex_unlock(&hal_mtx);
 
   deInitializeHalLog();
 
@@ -462,12 +490,8 @@ void StNfc_hal_factoryReset() {
 }
 
 int StNfc_hal_closeForPowerOffCase() {
-  STLOG_HAL_D("HAL st21nfc: %s", __func__);
-  if (nfc_mode == 1) {
-    return 0;
-  } else {
-    return StNfc_hal_close(nfc_mode);
-  }
+  STLOG_HAL_D("HAL st21nfc: %s (%d)", __func__, nfc_mode);
+  return StNfc_hal_close(nfc_mode);
 }
 
 void StNfc_hal_getConfig(android::hardware::nfc::V1_1::NfcConfig& config) {
@@ -491,7 +515,7 @@ void StNfc_hal_getConfig(android::hardware::nfc::V1_1::NfcConfig& config) {
   }
 
   if (GetNumValue(NAME_ISO_DEP_MAX_TRANSCEIVE, &num, sizeof(num))) {
-    config.maxIsoDepTransceiveLength = num;
+    config.maxIsoDepTransceiveLength = (int)num;
   }
   if (GetNumValue(NAME_DEFAULT_OFFHOST_ROUTE, &num, sizeof(num))) {
     config.defaultOffHostRoute = num;
@@ -511,7 +535,7 @@ void StNfc_hal_getConfig(android::hardware::nfc::V1_1::NfcConfig& config) {
   if (GetByteArrayValue(NAME_DEVICE_HOST_WHITE_LIST, (char*)buffer.data(),
                         buffer.size(), &retlen)) {
     config.hostWhitelist.resize(retlen);
-    for (int i = 0; i < retlen; i++) {
+    for (int i = 0; i < (int)retlen; i++) {
       config.hostWhitelist[i] = buffer[i];
     }
   }
@@ -552,6 +576,7 @@ void StNfc_hal_getConfig_1_2(android::hardware::nfc::V1_2::NfcConfig& config) {
   STLOG_HAL_D("HAL st21nfc: %s", __func__);
   unsigned long num = 0;
   std::array<uint8_t, 10> buffer;
+  int i;
 
   buffer.fill(0);
   long retlen = 0;
@@ -563,7 +588,7 @@ void StNfc_hal_getConfig_1_2(android::hardware::nfc::V1_2::NfcConfig& config) {
   if (GetByteArrayValue(NAME_OFFHOST_ROUTE_UICC, (char*)buffer.data(),
                         buffer.size(), &retlen)) {
     config.offHostRouteUicc.resize(retlen);
-    for (int i = 0; i < retlen; i++) {
+    for (i = 0; i < (int)retlen; i++) {
       config.offHostRouteUicc[i] = buffer[i];
     }
   }
@@ -571,7 +596,7 @@ void StNfc_hal_getConfig_1_2(android::hardware::nfc::V1_2::NfcConfig& config) {
   if (GetByteArrayValue(NAME_OFFHOST_ROUTE_ESE, (char*)buffer.data(),
                         buffer.size(), &retlen)) {
     config.offHostRouteEse.resize(retlen);
-    for (int i = 0; i < retlen; i++) {
+    for (i = 0; i < (int)retlen; i++) {
       config.offHostRouteEse[i] = buffer[i];
     }
   }

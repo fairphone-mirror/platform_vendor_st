@@ -38,7 +38,7 @@ public class ConfirmConnectActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addSystemFlags(SYSTEM_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS);
-        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.DiagAlertDayNight);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.DialogAlertDayNight);
         Intent launchIntent = getIntent();
         mDevice = launchIntent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
         if (mDevice == null) finish();
@@ -58,6 +58,7 @@ public class ConfirmConnectActivity extends Activity {
                                         new Intent(
                                                 BluetoothPeripheralHandover.ACTION_ALLOW_CONNECT);
                                 allowIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mDevice);
+                                allowIntent.setPackage("com.android.nfc");
                                 sendBroadcast(allowIntent);
                                 ConfirmConnectActivity.this.mAlert = null;
                                 ConfirmConnectActivity.this.finish();
@@ -70,6 +71,7 @@ public class ConfirmConnectActivity extends Activity {
                                 Intent denyIntent =
                                         new Intent(BluetoothPeripheralHandover.ACTION_DENY_CONNECT);
                                 denyIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mDevice);
+                                denyIntent.setPackage("com.android.nfc");
                                 sendBroadcast(denyIntent);
                                 ConfirmConnectActivity.this.mAlert = null;
                                 ConfirmConnectActivity.this.finish();
@@ -89,6 +91,7 @@ public class ConfirmConnectActivity extends Activity {
             mAlert.dismiss();
             Intent denyIntent = new Intent(BluetoothPeripheralHandover.ACTION_DENY_CONNECT);
             denyIntent.putExtra(BluetoothDevice.EXTRA_DEVICE, mDevice);
+            denyIntent.setPackage("com.android.nfc");
             sendBroadcast(denyIntent);
             mAlert = null;
         }

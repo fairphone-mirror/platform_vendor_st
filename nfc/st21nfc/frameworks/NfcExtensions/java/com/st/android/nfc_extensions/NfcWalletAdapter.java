@@ -36,7 +36,15 @@ public final class NfcWalletAdapter {
 
     /** NFC service dead - attempt best effort recovery */
     void attemptDeadServiceRecovery(Exception e) {
-        Log.e(TAG, "NFC Wallet Adapter ST Extensions dead - recover by close / open, TODO");
+        Log.e(TAG, "NFC Wallet Adapter ST Extensions dead - try recover");
+        try {
+            sInterface =
+                    NfcAdapterStExtensions.getNfcAdapterStExtensionsInterface()
+                            .getNfcWalletAdapterInterface();
+        } catch (RemoteException f) {
+            // give up
+            Log.e(TAG, "Failed to recover");
+        }
     }
 
     public boolean keepEseSwpActive(boolean enable) {
@@ -129,6 +137,26 @@ public final class NfcWalletAdapter {
         return result;
     }
 
+    public boolean registerIntfActivatedNtfCallback(IIntfActivatedNtfCallback cb) {
+        boolean result = false;
+        try {
+            result = sInterface.registerIntfActivatedNtfCallback(cb);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean unregisterIntfActivatedNtfCallback() {
+        boolean result = false;
+        try {
+            result = sInterface.unregisterIntfActivatedNtfCallback();
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
     public boolean setForceSAK(boolean enabled, int sak) {
         boolean result = false;
         try {
@@ -143,6 +171,115 @@ public final class NfcWalletAdapter {
         boolean result = false;
         try {
             result = sInterface.seteSEInCardSwitching(inswitching);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean seteSEInCardSwitchingExt(boolean inswitching, int nbOp) {
+        boolean result = false;
+        try {
+            result = sInterface.seteSEInCardSwitchingExt(inswitching, nbOp);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    /** *************************** RAW mode for ISO14443-3 *************************** */
+    public boolean registerRawRfAuthCallback(INfcWalletRawCallback cb) {
+        boolean result = false;
+        try {
+            result = sInterface.registerRawRfAuthCallback(cb);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean unregisterRawRfAuthCallback() {
+        boolean result = false;
+        try {
+            result = sInterface.unregisterRawRfAuthCallback();
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean rawRfAuth(int duration) {
+        boolean result = false;
+        try {
+            result = sInterface.rawRfAuth(duration);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public byte[] rawSeAuth(byte[] data) {
+        byte[] result = null;
+        try {
+            result = sInterface.rawSeAuth(data);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean rawRfMode(boolean enable) {
+        boolean result = false;
+        try {
+            result = sInterface.rawRfMode(enable);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public byte[] rawJniSeq(int i, byte[] ba) {
+        byte[] result = null;
+        try {
+            result = sInterface.rawJniSeq(i, ba);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    /**
+     * This API return the content of the NFC snoop buffer
+     *
+     * <p>
+     *
+     * @return content of NFC snoop buffer.
+     */
+    public byte[] getLogBuffer() {
+        try {
+            return sInterface.getLogBuffer();
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+
+        return null;
+    }
+
+    /* Readers polling loop spy support */
+    public boolean registerPollingLoopCallback(INfcWalletPollingLoopCallback cb) {
+        boolean result = false;
+        try {
+            result = sInterface.registerPollingLoopCallback(cb);
+        } catch (RemoteException e) {
+            attemptDeadServiceRecovery(e);
+        }
+        return result;
+    }
+
+    public boolean unregisterPollingLoopCallback() {
+        boolean result = false;
+        try {
+            result = sInterface.unregisterPollingLoopCallback();
         } catch (RemoteException e) {
             attemptDeadServiceRecovery(e);
         }

@@ -36,9 +36,6 @@
 #include "nfa_ee_int.h"
 #endif
 #include "nfa_rw_int.h"
-#ifdef ST21NFC_DTA
-#include "nfa_sys_int.h"
-#endif
 
 #include "nfc_int.h"
 #include "nfc_types.h"
@@ -112,7 +109,7 @@ static uint8_t nfa_dm_get_rf_discover_config(
 
   if (nfa_dm_cb.flags & NFA_DM_FLAGS_LISTEN_DISABLED) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - listen disabled, rm listen from 0x%x", __func__, dm_disc_mask);
+        "%s; listen disabled, rm listen from 0x%x", __func__, dm_disc_mask);
     dm_disc_mask &= NFA_DM_DISC_MASK_POLL;
   }
   if (nfa_dm_is_p2p_paused()) {
@@ -296,7 +293,7 @@ static tNFA_STATUS nfa_dm_set_rf_listen_mode_config(
   uint8_t sens_info = 0;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - tech_proto_mask = 0x%08X", __func__, tech_proto_mask);
+      "%s; tech_proto_mask = 0x%08X", __func__, tech_proto_mask);
 
   /*
   ** T1T listen     LA_PROT 0x80, LA_SENS_RES byte1:0x00 byte2:0x0C
@@ -619,16 +616,10 @@ static void nfa_dm_set_rf_listen_mode_raw_config(
     nfa_dm_check_set_config((uint8_t)(p - params), params, false);
   }
 
-#ifdef ST21NFC_DTA
-  if (p_cfg->lacm_enable) {
-    disc_mask |= NFA_DM_DISC_MASK_LACM_NFC_DEP;
-  }
-#endif
-
   *p_disc_mask = disc_mask;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - disc_mask = 0x%x", __func__, disc_mask);
+      << StringPrintf("%s; disc_mask = 0x%x", __func__, disc_mask);
 }
 
 /*******************************************************************************
@@ -663,7 +654,7 @@ static tNFA_DM_DISC_TECH_PROTO_MASK nfa_dm_disc_get_disc_mask(
         break;
     }
 #ifdef ST21NFC
-    if (tech_n_mode == NFC_PROTOCOL_MIFARE) {
+    if (tech_n_mode == NFA_PROTOCOL_MIFARE) {
       disc_mask = NFA_DM_DISC_MASK_PA_MIFARE;
     }
 #endif
@@ -733,7 +724,7 @@ static tNFA_DM_DISC_TECH_PROTO_MASK nfa_dm_disc_get_disc_mask(
   }
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - tech_n_mode:0x%X, protocol:0x%X, "
+      "%s; tech_n_mode:0x%X, protocol:0x%X, "
       "disc_mask:0x%X",
       __func__, tech_n_mode, protocol, disc_mask);
   return (disc_mask);
@@ -753,7 +744,7 @@ static void nfa_dm_disc_discovery_cback(tNFC_DISCOVER_EVT event,
   tNFA_DM_RF_DISC_SM_EVENT dm_disc_event = NFA_DM_DISC_SM_MAX_EVENT;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - event:0x%X", __func__, event);
+      << StringPrintf("%s; event:0x%X", __func__, event);
 
   switch (event) {
     case NFC_START_DEVT:
@@ -779,8 +770,17 @@ static void nfa_dm_disc_discovery_cback(tNFC_DISCOVER_EVT event,
       } else
         dm_disc_event = NFA_DM_RF_DEACTIVATE_RSP;
       break;
+#ifdef ST21NFC
+    case NFC_INTF_ACTIVATED_DEVT: {
+      tNFA_DM_CBACK_DATA dm_cback_data;
+      dm_cback_data.intf_activated.len = p_data->intf_activated.len;
+      dm_cback_data.intf_activated.pdata = p_data->intf_activated.pdata;
+      (*nfa_dm_cb.p_dm_cback)(NFA_DM_INTF_ACTIVATED_EVT, &dm_cback_data);
+    }
+      return;
+#endif  // ST21NFC
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       return;
   }
 
@@ -855,7 +855,7 @@ static tNFC_STATUS nfa_dm_disc_force_to_idle(void) {
   tNFC_STATUS status = NFC_STATUS_SEMANTIC_ERROR;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - disc_flags = 0x%x", __func__, nfa_dm_cb.disc_cb.disc_flags);
+      "%s; disc_flags = 0x%x", __func__, nfa_dm_cb.disc_cb.disc_flags);
 
   /* do not execute more than one */
   if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_NTF) {
@@ -1072,7 +1072,7 @@ void nfa_dm_start_rf_discover(void) {
             poll_mask | listen_mask;
 
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - nfa_dm_cb.disc_cb.entry[%d].selected_disc_mask = 0x%x",
+            "%s; nfa_dm_cb.disc_cb.entry[%d].selected_disc_mask = 0x%x",
             __func__, xx, nfa_dm_cb.disc_cb.entry[xx].selected_disc_mask);
 
         dm_disc_mask |= nfa_dm_cb.disc_cb.entry[xx].selected_disc_mask;
@@ -1111,7 +1111,7 @@ void nfa_dm_start_rf_discover(void) {
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - dm_disc_mask = 0x%x", __func__, dm_disc_mask);
+      << StringPrintf("%s; dm_disc_mask = 0x%x", __func__, dm_disc_mask);
 
 #ifdef ST21NFC
   // Wallet: block techs on demand
@@ -1123,7 +1123,7 @@ void nfa_dm_start_rf_discover(void) {
       // A needs to be blocked -- there will be a routing entry for blocking it
       // in the routing table.
       dm_disc_mask |= NFA_DM_DISC_MASK_LA_T1T | NFA_DM_DISC_MASK_LA_T2T |
-                      NFA_DM_DISC_MASK_LA_ISO_DEP | NFA_DM_DISC_MASK_LA_NFC_DEP;
+                      NFA_DM_DISC_MASK_LA_ISO_DEP;
     }
     if ((override_listentech & NFA_TECHNOLOGY_MASK_B) == 0) {
       // B needs to be blocked -- there will be a routing entry for blocking it
@@ -1133,10 +1133,10 @@ void nfa_dm_start_rf_discover(void) {
     if ((override_listentech & NFA_TECHNOLOGY_MASK_F) == 0) {
       // F needs to be blocked -- there will be a routing entry for blocking it
       // in the routing table.
-      dm_disc_mask |= NFA_DM_DISC_MASK_LF_T3T | NFA_DM_DISC_MASK_LF_NFC_DEP;
+      dm_disc_mask |= NFA_DM_DISC_MASK_LF_T3T;
     }
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Override the tech list as: 0x%x", __func__, dm_disc_mask);
+        "%s; Override the tech list as: 0x%x", __func__, dm_disc_mask);
   }
 #endif
   /* Get Discovery Technology parameters */
@@ -1228,7 +1228,7 @@ bool nfa_dm_disc_handle_kovio_activation(tNFC_DISCOVER* p_data,
         (memcmp(p_data->activate.rf_tech_param.param.pk.uid,
                 nfa_dm_cb.activated_nfcid, nfa_dm_cb.activated_nfcid_len))) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - new Kovio tag is detected", __func__);
+          << StringPrintf("%s; new Kovio tag is detected", __func__);
 
       /* notify presence check failure for previous tag, if presence check is
        * pending */
@@ -1283,7 +1283,7 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
   tNFA_DM_DISC_TECH_PROTO_MASK activated_disc_mask;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - tech_n_mode:0x%X, proto:0x%X", __func__, tech_n_mode, protocol);
+      "%s; tech_n_mode:0x%X, proto:0x%X", __func__, tech_n_mode, protocol);
 
   if (nfa_dm_cb.disc_cb.excl_disc_entry.in_use) {
     nfa_dm_cb.disc_cb.activated_tech_mode = tech_n_mode;
@@ -1311,10 +1311,12 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
   /* if this is NFCEE direct RF interface, notify activation to whoever
    * listening UICC */
   if (p_data->activate.intf_param.type == NFC_INTERFACE_EE_DIRECT_RF) {
-    for (xx = 0; xx < NFA_DM_DISC_NUM_ENTRIES; xx++) {
 #ifndef ST21NFC
+    for (xx = 0; xx < NFA_DM_DISC_NUM_ENTRIES; xx++) {
       if ((nfa_dm_cb.disc_cb.entry[xx].in_use) &&
           (nfa_dm_cb.disc_cb.entry[xx].host_id != NFA_DM_DISC_HOST_ID_DH)) {
+#else
+    xx = 0;
 #endif
         nfa_dm_cb.disc_cb.activated_rf_disc_id = p_data->activate.rf_disc_id;
         nfa_dm_cb.disc_cb.activated_rf_interface =
@@ -1323,8 +1325,8 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
         nfa_dm_cb.disc_cb.activated_handle = xx;
 
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - activated_rf_interface:0x%x, activated_handle: 0x%x",
-            __func__, nfa_dm_cb.disc_cb.activated_rf_interface,
+            "%s; activated_rf_interface:0x%x, activated_handle: 0x%x", __func__,
+            nfa_dm_cb.disc_cb.activated_rf_interface,
             nfa_dm_cb.disc_cb.activated_handle);
 
         if (nfa_dm_cb.disc_cb.entry[xx].p_disc_cback)
@@ -1334,9 +1336,9 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
         return (NFA_STATUS_OK);
 #ifndef ST21NFC
       }
-#endif
     }
     return (NFA_STATUS_FAILED);
+#endif
   }
 
   /* get bit mask of technolgies/mode and protocol */
@@ -1404,7 +1406,7 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
        tech_n_mode == NFC_DISCOVERY_TYPE_LISTEN_A)) {
     if (appl_dta_mode_flag == 1 && tech_n_mode == NFC_DISCOVERY_TYPE_LISTEN_A) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - DTA Mode Enabled : NFC-A Passive Listen Mode", __func__);
+          "%s; DTA Mode Enabled : NFC-A Passive Listen Mode", __func__);
     }
   }
 
@@ -1416,7 +1418,7 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
     nfa_dm_cb.disc_cb.activated_handle = xx;
 
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - activated_protocol:0x%x, activated_handle: 0x%x",
+        << StringPrintf("%s; activated_protocol:0x%x, activated_handle: 0x%x",
                         __func__, nfa_dm_cb.disc_cb.activated_protocol,
                         nfa_dm_cb.disc_cb.activated_handle);
 
@@ -1478,13 +1480,19 @@ static void nfa_dm_disc_notify_deactivation(tNFA_DM_RF_DISC_SM_EVENT sm_event,
 #endif
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - activated_handle=%d", __func__, nfa_dm_cb.disc_cb.activated_handle);
+      "%s; activated_handle=%d", __func__, nfa_dm_cb.disc_cb.activated_handle);
 
   if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_CHECKING) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - for sleep wakeup", __func__);
+        << StringPrintf("%s; for sleep wakeup", __func__);
     return;
   }
+
+#ifdef ST21NFC
+  if (nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_MIFARE) {
+    nfa_rw_set_mifare_deactivated();
+  }
+#endif
 
   if (sm_event == NFA_DM_RF_DEACTIVATE_RSP) {
     /*
@@ -1837,7 +1845,7 @@ void nfa_dm_disc_new_state(tNFA_DM_RF_DISC_STATE new_state) {
   tNFA_DM_RF_DISC_STATE old_state = nfa_dm_cb.disc_cb.disc_state;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - old_state: %s (%d), new_state: %s (%d) "
+      "%s; old_state: %s (%d), new_state: %s (%d) "
       "disc_flags: 0x%x",
       __func__, nfa_dm_disc_state_2_str(nfa_dm_cb.disc_cb.disc_state).c_str(),
       nfa_dm_cb.disc_cb.disc_state, nfa_dm_disc_state_2_str(new_state).c_str(),
@@ -1895,8 +1903,8 @@ static void nfa_dm_disc_sm_idle(tNFA_DM_RF_DISC_SM_EVENT event,
 
       if (p_data->nfc_discover.status == NFC_STATUS_OK) {
 #ifdef ST21NFC
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "nfa_dm_disc_sm_idle(): polling loop started correclty");
+        DLOG_IF(INFO, nfc_debug_enabled)
+            << StringPrintf("%s; polling loop started correclty", __func__);
 
         polling_start_cnt = 0;
 #endif
@@ -1957,16 +1965,18 @@ static void nfa_dm_disc_sm_idle(tNFA_DM_RF_DISC_SM_EVENT event,
           if (polling_start_cnt < 10) {
 #endif
             DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                "nfa_dm_disc_sm_idle(): Polling loop was not started because "
-                "of errors, retry");
+                "%s; Polling loop was not started because "
+                "of errors, retry",
+                __func__);
             nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_RSP;
             NFC_Deactivate(NFA_DEACTIVATE_TYPE_IDLE);
 #ifdef ST21NFC
           } else {
             polling_start_cnt = 0;
             LOG(ERROR) << StringPrintf(
-                "nfa_dm_disc_sm_idle(): Polling loop was not started even "
-                "after retry, try restart stack or abort");
+                "%s; Polling loop was not started even "
+                "after retry, try restart stack or abort",
+                __func__);
             NFC_RestartOrAbort();
           }
         }
@@ -1993,7 +2003,7 @@ static void nfa_dm_disc_sm_idle(tNFA_DM_RF_DISC_SM_EVENT event,
 #ifdef ST21NFC
           polling_start_cnt++;
           DLOG_IF(INFO, nfc_debug_enabled)
-              << StringPrintf("nfa_dm_disc_sm_idle(): Starting polling loop ");
+              << StringPrintf("%s; Starting polling loop ", __func__);
 #endif
         }
         /* Otherwise, deactivating when getting unexpected activation */
@@ -2002,8 +2012,9 @@ static void nfa_dm_disc_sm_idle(tNFA_DM_RF_DISC_SM_EVENT event,
       else  // error, CLF needs to be restarted
       {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "nfa_dm_disc_sm_idle(): RF_DEACTIVATE_RSP returned non OK status, "
-            "crashing NFC");
+            "%s; RF_DEACTIVATE_RSP returned non OK status, "
+            "crashing NFC",
+            __func__);
         (*nfa_dm_cb.p_dm_cback)(NFA_DM_NFCC_TIMEOUT_EVT, NULL);
       }
 #endif
@@ -2047,7 +2058,7 @@ static void nfa_dm_disc_sm_idle(tNFA_DM_RF_DISC_SM_EVENT event,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2079,6 +2090,12 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
         /* do not notify deactivated to idle in RF discovery state
         ** because it is internal or stopping RF discovery
         */
+#ifdef ST21NFC
+        if (nfa_dm_cb.is_already_disc) {
+          nfa_dm_cb.is_already_disc = false;
+          break;
+        }
+#endif
 
         /* there was no activation while waiting for deactivation RSP */
         nfa_dm_disc_new_state(NFA_DM_RFST_IDLE);
@@ -2086,13 +2103,20 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     case NFA_DM_RF_DISCOVER_NTF:
+#ifdef ST21NFC
+      if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_CHECKING) {
+        // If we currently were doing presence check for Kovio or MIFARE
+        // Clean the CHECKING flag
+        nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_CHECKING;
+      }
+#endif
       nfa_dm_disc_new_state(NFA_DM_RFST_W4_ALL_DISCOVERIES);
       nfa_dm_notify_discovery(p_data);
       break;
     case NFA_DM_RF_INTF_ACTIVATED_NTF:
       if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - RF Activated while waiting for deactivation RSP", __func__);
+            "%s; RF Activated while waiting for deactivation RSP", __func__);
         /* it's race condition. DH has to wait for deactivation NTF */
         nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_NTF;
       } else {
@@ -2110,7 +2134,7 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
         if (nfa_dm_disc_notify_activation(&(p_data->nfc_discover)) ==
             NFA_STATUS_FAILED) {
           DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-              "%s - Not matched, restart discovery after receiving "
+              "%s; Not matched, restart discovery after receiving "
               "deactivate ntf",
               __func__);
 
@@ -2143,7 +2167,7 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
     case NFA_DM_CORE_INTF_ERROR_NTF:
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2200,7 +2224,7 @@ static void nfa_dm_disc_sm_w4_all_discoveries(tNFA_DM_RF_DISC_SM_EVENT event,
       if (nfa_dm_disc_notify_activation(&(p_data->nfc_discover)) ==
           NFA_STATUS_FAILED) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Not matched, restart discovery after receiving deactivate "
+            "%s; Not matched, restart discovery after receiving deactivate "
             "ntf",
             __func__);
 
@@ -2209,7 +2233,7 @@ static void nfa_dm_disc_sm_w4_all_discoveries(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2262,6 +2286,18 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
       break;
     case NFA_DM_RF_INTF_ACTIVATED_NTF:
       nfa_dm_disc_new_state(NFA_DM_RFST_POLL_ACTIVE);
+
+#ifdef ST21NFC
+      if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP) {
+        // RF_DEACTIVATE_CMD was sent and INTF_ACTIVATED received before the
+        // RSP, RFST is changed to POLL_ACTIVE, hence a NTF must be waited too
+        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s; Adding NTF flag because activation was received before RSP",
+            __func__);
+        nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_NTF;
+      }
+#endif
+
       /* always call nfa_dm_disc_notify_activation to update protocol/interface
        * information in NFA control blocks */
       status = nfa_dm_disc_notify_activation(&(p_data->nfc_discover));
@@ -2271,7 +2307,7 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
         nfa_dm_disc_end_sleep_wakeup(NFC_STATUS_OK);
       } else if (status == NFA_STATUS_FAILED) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Not matched, restart discovery after receiving deactivate "
+            "%s; Not matched, restart discovery after receiving deactivate "
             "ntf",
             __func__);
 
@@ -2311,7 +2347,7 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 
@@ -2391,8 +2427,7 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
         /* it's race condition. received deactivate NTF before receiving RSP */
         /* notify deactivation after receiving deactivate RSP */
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Rx deactivate NTF while waiting for deactivate RSP",
-            __func__);
+            "%s; Rx deactivate NTF while waiting for deactivate RSP", __func__);
         break;
       }
 
@@ -2402,7 +2437,7 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
 #else
       if ((p_data->nfc_discover.deactivate.reason !=
            NFC_DEACTIVATE_REASON_DH_REQ_FAILED) ||
-          nfa_sys_cb.dta_enabled) {
+          (appl_dta_mode_flag == 1)) {
 #endif
 
 #ifdef ST21NFC
@@ -2451,7 +2486,7 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
 #else
         if ((p_data->nfc_discover.deactivate.reason ==
              NFC_DEACTIVATE_REASON_DH_REQ_FAILED) &&
-            (!nfa_sys_cb.dta_enabled)) {
+            (appl_dta_mode_flag == 0)) {
 #endif
           /* in case deactivation is not sucessfull, NFCC shall send
              RF_DEACTIVATE_NTF with DH Req failed due to error.
@@ -2477,7 +2512,7 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
         if ((nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_STOPPING) &&
             (!old_sleep_wakeup_flag)) {
           DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-              "%s - Rx deactivate NTF to SLEEP while stopping, resending "
+              "%s; Rx deactivate NTF to SLEEP while stopping, resending "
               "deactivate "
               "to IDLE now",
               __func__);
@@ -2500,22 +2535,22 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
 #ifdef ST21NFC
         if (nfa_dm_cb.deactivate_cmd_retry_count > 0) {
           nfa_dm_cb.deactivate_cmd_retry_count = 0;
-          DLOG_IF(INFO, nfc_debug_enabled)
-              << __func__
-              << StringPrintf(
-                     " NFA_DM_RF_DEACTIVATE_NTF to discovery after 3 attempt "
-                     "of deactivate (sleep)");
-          if (p_data->nfc_discover.deactivate.reason ==
-              NFC_DEACTIVATE_REASON_DH_REQ_FAILED) {
-            // If in pres check and at this point still errors
-            // Stop pres check, tag will be activated again if still present
-            if (old_sleep_wakeup_flag) {
-              nfa_dm_disc_end_sleep_wakeup(NFC_STATUS_FAILED);
-            }
+          DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s; NFA_DM_RF_DEACTIVATE_NTF to discovery after 3 attempt "
+              "of deactivate (sleep)",
+              __func__);
+        }
 
-            nfa_dm_disc_notify_deactivation(NFA_DM_RF_DEACTIVATE_NTF,
-                                            &(p_data->nfc_discover));
+        if (p_data->nfc_discover.deactivate.reason ==
+            NFC_DEACTIVATE_REASON_DH_REQ_FAILED) {
+          // If in pres check and at this point still errors
+          // Stop pres check, tag will be activated again if still present
+          if (old_sleep_wakeup_flag) {
+            nfa_dm_disc_end_sleep_wakeup(NFC_STATUS_FAILED);
           }
+
+          nfa_dm_disc_notify_deactivation(NFA_DM_RF_DEACTIVATE_NTF,
+                                          &(p_data->nfc_discover));
         }
 
         // We returned to discovery
@@ -2558,7 +2593,7 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 
@@ -2587,6 +2622,9 @@ static void nfa_dm_disc_sm_listen_active(tNFA_DM_RF_DISC_SM_EVENT event,
   switch (event) {
     case NFA_DM_RF_DEACTIVATE_CMD:
       nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+#ifdef ST21NFC
+      nfa_dm_cb.listen_deact_cmd_type = p_data->deactivate_type;
+#endif
       break;
     case NFA_DM_RF_DEACTIVATE_RSP:
       nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_W4_RSP;
@@ -2607,24 +2645,47 @@ static void nfa_dm_disc_sm_listen_active(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     case NFA_DM_RF_DEACTIVATE_NTF:
-#ifdef ST21NFC
-      if (!(nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP)) {
-        nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_W4_NTF;
-
-        nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.tle);
-      }
-#else
       nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_W4_NTF;
-
       nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.tle);
-#endif
 
       if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP) {
         /* it's race condition. received deactivate NTF before receiving RSP */
         /* notify deactivation after receiving deactivate RSP */
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Rx deactivate NTF while waiting for deactivate RSP",
-            __func__);
+            "%s; Rx deactivate NTF while waiting for deactivate RSP", __func__);
+
+#ifdef ST21NFC
+        // Rx DEACTIVATE_NTF(sleep)
+        if ((p_data->nfc_discover.deactivate.type ==
+             NFC_DEACTIVATE_TYPE_SLEEP) ||
+            (p_data->nfc_discover.deactivate.type ==
+             NFC_DEACTIVATE_TYPE_SLEEP_AF)) {
+          // Whatever the previoulsy sent RF_DEACIVATE_CMD, when in
+          // RFST_LISTEN_SLEEP, the only allowed command is
+          // RF_DEACTIVATE_CMD(idle)
+          nfa_dm_disc_new_state(NFA_DM_RFST_LISTEN_SLEEP);
+        }
+        // Rx DEACTIVATE_NTF(discovery)
+        else if (p_data->nfc_discover.deactivate.type ==
+                 NFC_DEACTIVATE_TYPE_DISCOVERY) {
+          /* Discovery */
+          if (nfa_dm_cb.pending_power_state != SCREEN_STATE_INVALID) {
+            NFC_SetPowerSubState(nfa_dm_cb.pending_power_state);
+            nfa_dm_cb.pending_power_state = SCREEN_STATE_INVALID;
+          }
+          nfa_dm_disc_new_state(NFA_DM_RFST_DISCOVERY);
+
+          // sent RF_DEACTIVATE_CMD(discovery)
+          if (nfa_dm_cb.listen_deact_cmd_type ==
+              NFC_DEACTIVATE_TYPE_DISCOVERY) {
+            DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+                "%s; Already in RFST_DISCOVERY, should receive RSP status KO",
+                __func__);
+            // Do nothing as we already are in the correct state
+            nfa_dm_cb.is_already_disc = true;
+          }
+        }
+#endif
       } else {
         nfa_dm_disc_notify_deactivation(NFA_DM_RF_DEACTIVATE_NTF,
                                         &(p_data->nfc_discover));
@@ -2656,7 +2717,7 @@ static void nfa_dm_disc_sm_listen_active(tNFA_DM_RF_DISC_SM_EVENT event,
     case NFA_DM_CORE_INTF_ERROR_NTF:
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2723,7 +2784,7 @@ static void nfa_dm_disc_sm_listen_sleep(tNFA_DM_RF_DISC_SM_EVENT event,
                  NFA_DEACTIVATE_TYPE_DISCOVERY) {
         nfa_dm_disc_new_state(NFA_DM_RFST_DISCOVERY);
       } else {
-        LOG(ERROR) << StringPrintf("%s - Unexpected deactivation type",
+        LOG(ERROR) << StringPrintf("%s; Unexpected deactivation type",
                                    __func__);
         nfa_dm_disc_new_state(NFA_DM_RFST_IDLE);
         nfa_dm_start_rf_discover();
@@ -2731,10 +2792,16 @@ static void nfa_dm_disc_sm_listen_sleep(tNFA_DM_RF_DISC_SM_EVENT event,
       break;
     case NFA_DM_RF_INTF_ACTIVATED_NTF:
       nfa_dm_disc_new_state(NFA_DM_RFST_LISTEN_ACTIVE);
+#ifdef ST21NFC
+      if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP) {
+        /* NFCC will sent deactivation NTF */
+        nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_NTF;
+      }
+#endif
       if (nfa_dm_disc_notify_activation(&(p_data->nfc_discover)) ==
           NFA_STATUS_FAILED) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Not matched, restart discovery after receiving deactivate "
+            "%s; Not matched, restart discovery after receiving deactivate "
             "ntf",
             __func__);
 
@@ -2743,7 +2810,7 @@ static void nfa_dm_disc_sm_listen_sleep(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2762,16 +2829,15 @@ static void nfa_dm_disc_sm_lp_listen(tNFA_DM_RF_DISC_SM_EVENT event,
   switch (event) {
     case NFA_DM_RF_INTF_ACTIVATED_NTF:
       nfa_dm_disc_new_state(NFA_DM_RFST_LP_ACTIVE);
-      nfa_dm_disc_notify_activation(&(p_data->nfc_discover));
       if (nfa_dm_disc_notify_activation(&(p_data->nfc_discover)) ==
           NFA_STATUS_FAILED) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Not matched, unexpected activation", __func__);
+        DLOG_IF(INFO, nfc_debug_enabled)
+            << StringPrintf("%s; Not matched, unexpected activation", __func__);
       }
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2794,7 +2860,7 @@ static void nfa_dm_disc_sm_lp_active(tNFA_DM_RF_DISC_SM_EVENT event,
                                       &(p_data->nfc_discover));
       break;
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected discovery event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected discovery event", __func__);
       break;
   }
 }
@@ -2811,7 +2877,7 @@ static void nfa_dm_disc_sm_lp_active(tNFA_DM_RF_DISC_SM_EVENT event,
 void nfa_dm_disc_sm_execute(tNFA_DM_RF_DISC_SM_EVENT event,
                             tNFA_DM_RF_DISC_DATA* p_data) {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - state: %s (%d), event: %s(%d) disc_flags: "
+      "%s; state: %s (%d), event: %s(%d) disc_flags: "
       "0x%x",
       __func__, nfa_dm_disc_state_2_str(nfa_dm_cb.disc_cb.disc_state).c_str(),
       nfa_dm_cb.disc_cb.disc_state, nfa_dm_disc_event_2_str(event).c_str(),
@@ -2864,7 +2930,7 @@ void nfa_dm_disc_sm_execute(tNFA_DM_RF_DISC_SM_EVENT event,
       break;
   }
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - new state: %s (%d), disc_flags: 0x%x", __func__,
+      "%s; new state: %s (%d), disc_flags: 0x%x", __func__,
       nfa_dm_disc_state_2_str(nfa_dm_cb.disc_cb.disc_state).c_str(),
       nfa_dm_cb.disc_cb.disc_state, nfa_dm_cb.disc_cb.disc_flags);
 }
@@ -2884,7 +2950,7 @@ tNFA_HANDLE nfa_dm_add_rf_discover(tNFA_DM_DISC_TECH_PROTO_MASK disc_mask,
   uint8_t xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - disc_mask=0x%x", __func__, disc_mask);
+      << StringPrintf("%s; disc_mask=0x%x", __func__, disc_mask);
 
   for (xx = 0; xx < NFA_DM_DISC_NUM_ENTRIES; xx++) {
     if (!nfa_dm_cb.disc_cb.entry[xx].in_use) {
@@ -2992,12 +3058,12 @@ void nfa_dm_stop_excl_discovery(void) {
 *******************************************************************************/
 void nfa_dm_delete_rf_discover(tNFA_HANDLE handle) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle=0x%x", __func__, handle);
+      << StringPrintf("%s; handle=0x%x", __func__, handle);
 
   if (handle < NFA_DM_DISC_NUM_ENTRIES) {
     nfa_dm_cb.disc_cb.entry[handle].in_use = false;
   } else {
-    LOG(ERROR) << StringPrintf("%s - Invalid discovery handle", __func__);
+    LOG(ERROR) << StringPrintf("%s; Invalid discovery handle", __func__);
   }
 }
 
@@ -3016,7 +3082,7 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
   tNFA_CONN_EVT_DATA conn_evt;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - rf_disc_id:0x%X, protocol:0x%X, rf_interface:0x%X",
+      << StringPrintf("%s; rf_disc_id:0x%X, protocol:0x%X, rf_interface:0x%X",
                       __func__, rf_disc_id, protocol, rf_interface);
 
   if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) {
@@ -3047,7 +3113,7 @@ void nfa_dm_rf_discover_select(uint8_t rf_disc_id, tNFA_NFC_PROTOCOL protocol,
 *******************************************************************************/
 tNFA_STATUS nfa_dm_rf_deactivate(tNFA_DEACTIVATE_TYPE deactivate_type) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - deactivate_type:0x%X", __func__, deactivate_type);
+      << StringPrintf("%s; deactivate_type:0x%X", __func__, deactivate_type);
 
   if (deactivate_type == NFA_DEACTIVATE_TYPE_SLEEP) {
     if (nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_NFC_DEP)
@@ -3067,7 +3133,7 @@ tNFA_STATUS nfa_dm_rf_deactivate(tNFA_DEACTIVATE_TYPE deactivate_type) {
       } else {
         /* it could be race condition. */
         DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s - already in discovery state", __func__);
+            << StringPrintf("%s; already in discovery state", __func__);
         return NFA_STATUS_FAILED;
       }
     } else if (deactivate_type == NFA_DEACTIVATE_TYPE_IDLE) {
@@ -3178,14 +3244,14 @@ static std::string nfa_dm_disc_event_2_str(uint8_t event) {
 bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
   if (!nfa_poll_bail_out_mode) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - p2p priority is running under bail out mode ONLY.", __func__);
+        "%s; p2p priority is running under bail out mode ONLY.", __func__);
     return true;
   }
 
   if ((nfa_dm_cb.flags & NFA_DM_FLAGS_P2P_PAUSED) &&
       (nfa_dm_cb.flags & NFA_DM_FLAGS_LISTEN_DISABLED)) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - returning from nfa_dm_p2p_prio_logic  Disable p2p_prio_logic",
+        "%s; returning from nfa_dm_p2p_prio_logic  Disable p2p_prio_logic",
         __func__);
     return true;
   }
@@ -3193,7 +3259,8 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
 #ifdef ST21NFC
   if (true == reconnect_in_progress) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "returning from nfa_dm_p2p_prio_logic  reconnect_in_progress");
+        "%s; returning from nfa_dm_p2p_prio_logic, reconnect_in_progress",
+        __func__);
     return true;
   }
 #endif
@@ -3207,7 +3274,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
       p2p_prio_logic_data.timer_expired == true &&
       event_type == NFA_DM_P2P_PRIO_RSP) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - starting a timer for next rf intf activated ntf", __func__);
+        "%s; starting a timer for next rf intf activated ntf", __func__);
 
     nfc_start_quick_timer(&p2p_prio_logic_data.timer_list,
                           NFC_TTYPE_P2P_PRIO_LOGIC_CLEANUP,
@@ -3221,7 +3288,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
   if ((nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) &&
       (event == NCI_MSG_RF_INTF_ACTIVATED)) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Multiprotocol ongoing, clean nfa_dm_p2p_prio_logic variables",
+        "%s; Multiprotocol ongoing, clean nfa_dm_p2p_prio_logic variables",
         __func__);
     nfa_dm_p2p_prio_logic_cleanup();
     return true;
@@ -3235,8 +3302,8 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
            : false);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - state: %s (%d), event: %d disc_flags: 0x%x isStopping: %d",
-      __func__, nfa_dm_disc_state_2_str(nfa_dm_cb.disc_cb.disc_state).c_str(),
+      "%s; state: %s (%d), event: %d disc_flags: 0x%x isStopping: %d", __func__,
+      nfa_dm_disc_state_2_str(nfa_dm_cb.disc_cb.disc_state).c_str(),
       nfa_dm_cb.disc_cb.disc_state, event, p2p_prio_logic_data.disc_flags,
       isStopping);
 
@@ -3249,14 +3316,14 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
 
     if (isStopping) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - Activation while Stopping, wait for next discovery start",
+          "%s; Activation while Stopping, wait for next discovery start",
           __func__);
       return true;
     }
 
     if (p2p_prio_logic_data.timer_expired == true) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - stopping a timer for next rf intf activated ntf", __func__);
+          "%s; stopping a timer for next rf intf activated ntf", __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
     }
 
@@ -3286,8 +3353,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
       p2p_prio_logic_data.first_tech_mode = tech_mode;
 
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected First Time  Resume the Polling Loop",
-          __func__);
+          "%s; ISO-DEP Detected First Time  Resume the Polling Loop", __func__);
 
       // Update variables for RFST
       p2p_prio_logic_data.disc_flags =
@@ -3303,7 +3369,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.first_tech_mode != tech_mode) {
       p2p_prio_logic_data.timer_expired = false;
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected Second Time Other Techmode  Resume the "
+          "%s; ISO-DEP Detected Second Time Other Techmode  Resume the "
           "Polling "
           "Loop",
           __func__);
@@ -3322,7 +3388,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.isodep_detected == true &&
              p2p_prio_logic_data.timer_expired == true) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected TimerExpired, Final Notifying the Event",
+          "%s; ISO-DEP Detected TimerExpired, Final Notifying the Event",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       nfa_dm_p2p_prio_logic_cleanup();
@@ -3332,22 +3398,22 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.isodep_detected == true &&
              p2p_prio_logic_data.first_tech_mode == tech_mode) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected Same Techmode, Final Notifying the Event",
+          "%s; ISO-DEP Detected Same Techmode, Final Notifying the Event",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - P2P_Stop_Timer", __func__);
+          << StringPrintf("%s; P2P_Stop_Timer", __func__);
       nfa_dm_p2p_prio_logic_cleanup();
     }
 
     else if (protocol != NCI_PROTOCOL_ISO_DEP &&
              p2p_prio_logic_data.isodep_detected == true) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Not Detected  Giving Priority for other Technology",
+          "%s; ISO-DEP Not Detected  Giving Priority for other Technology",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - P2P_Stop_Timer", __func__);
+          << StringPrintf("%s; P2P_Stop_Timer", __func__);
       nfa_dm_p2p_prio_logic_cleanup();
     }
   } else {
@@ -3357,7 +3423,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
         event_type == NFA_DM_P2P_PRIO_RSP) {
       if (isStopping) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - NFA_StopRfDiscovery() called during "
+            "%s; NFA_StopRfDiscovery() called during "
             "P2P prio logic active",
             __func__);
 
@@ -3373,6 +3439,10 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
       } else {
         // Update variables for RFST
         p2p_prio_logic_data.disc_flags &= ~NFA_DM_DISC_FLAGS_W4_RSP;
+        if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_W4_HOST_SELECT) {
+          nfa_dm_p2p_prio_logic_cleanup();
+          return true;
+        }
       }
       return false;
     } else if (event == NCI_MSG_RF_DEACTIVATE &&
@@ -3381,7 +3451,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
                event_type == NFA_DM_P2P_PRIO_NTF) {
       if (isStopping) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - NFA_StopRfDiscovery() called during "
+            "%s; NFA_StopRfDiscovery() called during "
             "P2P prio logic active",
             __func__);
         nfa_dm_p2p_prio_logic_cleanup();
@@ -3394,7 +3464,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
             ((uint32_t)160 * QUICK_TIMER_TICKS_PER_SEC) / 1000);
 
         DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s - P2P_Start_Timer", __func__);
+            << StringPrintf("%s; P2P_Start_Timer", __func__);
       }
       return false;
     }
@@ -3416,7 +3486,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
     uint8_t tech_mode = 0xFF;
 
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - P2P_Prio_Logic", __func__);
+        << StringPrintf("%s; P2P_Prio_Logic", __func__);
 
     if (event == NCI_MSG_RF_INTF_ACTIVATED) {
       rf_disc_id = *p++;
@@ -3444,8 +3514,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
       p2p_prio_logic_data.isodep_detected = true;
       p2p_prio_logic_data.first_tech_mode = tech_mode;
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected First Time  Resume the Polling Loop",
-          __func__);
+          "%s; ISO-DEP Detected First Time  Resume the Polling Loop", __func__);
       nci_snd_deactivate_cmd(NFA_DEACTIVATE_TYPE_DISCOVERY);
       return false;
     }
@@ -3457,7 +3526,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
       p2p_prio_logic_data.isodep_detected = true;
       p2p_prio_logic_data.timer_expired = false;
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected Second Time Other Techmode  Resume the "
+          "%s; ISO-DEP Detected Second Time Other Techmode  Resume the "
           "Polling "
           "Loop",
           __func__);
@@ -3471,7 +3540,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.isodep_detected == true &&
              p2p_prio_logic_data.timer_expired == true) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected TimerExpired, Final Notifying the Event",
+          "%s; ISO-DEP Detected TimerExpired, Final Notifying the Event",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       nfa_dm_p2p_prio_logic_cleanup();
@@ -3482,11 +3551,11 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.isodep_detected == true &&
              p2p_prio_logic_data.first_tech_mode == tech_mode) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Detected Same Techmode, Final Notifying the Event",
+          "%s; ISO-DEP Detected Same Techmode, Final Notifying the Event",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - P2P_Stop_Timer", __func__);
+          << StringPrintf("%s; P2P_Stop_Timer", __func__);
       nfa_dm_p2p_prio_logic_cleanup();
     }
 
@@ -3494,11 +3563,11 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              protocol != NCI_PROTOCOL_ISO_DEP &&
              p2p_prio_logic_data.isodep_detected == true) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - ISO-DEP Not Detected  Giving Priority for other Technology",
+          "%s; ISO-DEP Not Detected  Giving Priority for other Technology",
           __func__);
       nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - P2P_Stop_Timer", __func__);
+          << StringPrintf("%s; P2P_Stop_Timer", __func__);
       nfa_dm_p2p_prio_logic_cleanup();
     }
 
@@ -3507,7 +3576,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.timer_expired == false &&
              event_type == NFA_DM_P2P_PRIO_RSP) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - NFA_DM_RF_DEACTIVATE_RSP", __func__);
+          << StringPrintf("%s; NFA_DM_RF_DEACTIVATE_RSP", __func__);
 
       return false;
     }
@@ -3517,14 +3586,14 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
              p2p_prio_logic_data.timer_expired == false &&
              event_type == NFA_DM_P2P_PRIO_NTF) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - NFA_DM_RF_DEACTIVATE_NTF", __func__);
+          << StringPrintf("%s; NFA_DM_RF_DEACTIVATE_NTF", __func__);
 
       nfc_start_quick_timer(&p2p_prio_logic_data.timer_list,
                             NFC_TTYPE_P2P_PRIO_RESPONSE,
                             ((uint32_t)160 * QUICK_TIMER_TICKS_PER_SEC) / 1000);
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - P2P_Start_Timer", __func__);
+          << StringPrintf("%s; P2P_Start_Timer", __func__);
 
       return false;
     }
@@ -3532,11 +3601,20 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
 #endif
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - returning TRUE", __func__);
+      << StringPrintf("%s; returning TRUE", __func__);
   return true;
 }
 
 #ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         NFA_SetMuteTech
+**
+** Description      Sets which techs should be muted for CE
+**
+** Returns
+**
+*******************************************************************************/
 // Wallet: block techs on demand. set to all false to revert to default.
 void NFA_SetMuteTech(bool muteA, bool muteB, bool muteF) {
   // override is enabled if any tech is blocked.
@@ -3547,17 +3625,43 @@ void NFA_SetMuteTech(bool muteA, bool muteB, bool muteF) {
   if (!muteB) override_listentech |= NFA_TECHNOLOGY_MASK_B;
   if (!muteF) override_listentech |= NFA_TECHNOLOGY_MASK_F;
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - override_enableflag: %d, override_listentech: %d",
+      << StringPrintf("%s; override_enableflag: %d, override_listentech: %d",
                       __func__, override_enableflag, override_listentech);
 }
 
+/*******************************************************************************
+**
+** Function         nfa_dm_get_tech_route_block
+**
+** Description      Retrieves which tech shall be muted
+**
+** Returns
+**
+*******************************************************************************/
 void nfa_dm_get_tech_route_block(uint8_t* listen_techmask, bool* enable) {
   *enable = override_enableflag;
   *listen_techmask = override_listentech;
 
+  if (override_enableflag) {
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("%s; override_enableflag: %d, *listen_techmask: %d",
+                        __func__, override_enableflag, *listen_techmask);
+  }
+}
+
+/*******************************************************************************
+**
+** Function         nfa_dm_get_nfc_secure
+**
+** Description      Retrieves NFC secure information
+**
+** Returns
+**
+*******************************************************************************/
+bool nfa_dm_get_nfc_secure() {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - override_enableflag: %d, *listen_techmask: %d",
-                      __func__, override_enableflag, *listen_techmask);
+      << StringPrintf("%s; status: %d", __func__, nfa_dm_cb.is_nfc_secure);
+  return nfa_dm_cb.is_nfc_secure;
 }
 #endif
 
@@ -3572,7 +3676,7 @@ void nfa_dm_get_tech_route_block(uint8_t* listen_techmask, bool* enable) {
 *******************************************************************************/
 void nfa_dm_p2p_timer_event() {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - P2P_Timer_timeout NFC-DEP Not Discovered!!", __func__);
+      "%s; P2P_Timer_timeout NFC-DEP Not Discovered!!", __func__);
 
   p2p_prio_logic_data.timer_expired = true;
 
@@ -3581,19 +3685,19 @@ void nfa_dm_p2p_timer_event() {
     nfa_dm_disc_force_to_idle();
     if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_IDLE) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Deactivate and Restart RF discovery", __func__);
+          << StringPrintf("%s; Deactivate and Restart RF discovery", __func__);
     } else {
       // W4_NTF flag was not set, nothing was done, no RFST change
       // Nedd to clean P2P prio logic for next INTF_ACTIVATED_NTF
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - W4_NTF flag not set, "
+          "%s; W4_NTF flag not set, "
           "clean P2P prio logic and stay in current RFST",
           __func__);
       nfa_dm_p2p_prio_logic_cleanup();
     }
 #else
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - Deactivate and Restart RF discovery", __func__);
+        << StringPrintf("%s; Deactivate and Restart RF discovery", __func__);
     nci_snd_deactivate_cmd(NFC_DEACTIVATE_TYPE_IDLE);
 #endif
   }
@@ -3612,7 +3716,7 @@ void nfa_dm_p2p_prio_logic_cleanup() {
 #ifdef ST21NFC
   if (p2p_prio_logic_data.timer_list.in_use) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - nfa_dm_p2p_io_logic timer is in use", __func__);
+        << StringPrintf("%s; nfa_dm_p2p_io_logic timer is in use", __func__);
     nfc_stop_quick_timer(&p2p_prio_logic_data.timer_list);
   }
 #endif
@@ -3622,7 +3726,7 @@ void nfa_dm_p2p_prio_logic_cleanup() {
 #ifdef ST21NFC
 void NFA_SetReconnectState(bool flag) {
   reconnect_in_progress = flag;
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("NFA_SetReconnectState = 0x%x", reconnect_in_progress);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s; reconnect_in_progress: 0x%x", __func__, reconnect_in_progress);
 }
 #endif

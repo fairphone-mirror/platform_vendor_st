@@ -46,7 +46,6 @@ enum {
   NFA_EE_MODE_SET_EVT, /* The status for activating or deactivating an NFCEE */
 #ifdef ST21NFC
   NFA_EE_STATUS_NTF_EVT,
-  NFA_EE_POWER_CTRL_EVT,
   NFA_EE_FORCE_ROUTING_EVT,
 #endif
   NFA_EE_ADD_AID_EVT, /* The status for adding an AID to a routing table entry
@@ -75,8 +74,9 @@ enum {
   NFA_EE_DISCONNECT_EVT, /* NFCEE connection closed. */
   NFA_EE_NEW_EE_EVT, /* A new NFCEE is discovered                             */
   NFA_EE_ACTION_EVT, /* An action happened in NFCEE                           */
-  NFA_EE_DISCOVER_REQ_EVT, /* NFCEE Discover Request Notification */
-  NFA_EE_NO_MEM_ERR_EVT,   /* Error - out of GKI buffers */
+  NFA_EE_DISCOVER_REQ_EVT,      /* NFCEE Discover Request Notification */
+  NFA_EE_PWR_AND_LINK_CTRL_EVT, /* NFCEE power and link ctrl */
+  NFA_EE_NO_MEM_ERR_EVT,        /* Error - out of GKI buffers */
   NFA_EE_NO_CB_ERR_EVT /* Error - Can not find control block or wrong state */
 };
 typedef uint8_t tNFA_EE_EVT;
@@ -186,11 +186,6 @@ typedef struct {
 } tNFA_EE_STATUS_NTF;
 
 typedef struct {
-  uint8_t nfcee_id;           /* Handle of NFCEE              */
-  tNFA_EE_INIT_STATUS status; /* NFA_STATUS_OK is successful  */
-} tNFA_EE_POWER_CTRL_RSP;
-
-typedef struct {
   tNFA_EE_STATUS status; /* NFA_STATUS_OK is successful  */
 } tNFA_EE_FORCE_ROUTING_RSP;
 #endif
@@ -250,7 +245,7 @@ typedef union {
   tNFA_EE_DISCOVER_REQ discover_req;
 #ifdef ST21NFC
   tNFA_EE_STATUS_NTF status_ntf;
-  tNFA_EE_POWER_CTRL_RSP power_ctrl_rsp;
+  tNFA_EE_FORCE_ROUTING_RSP force_routing_rsp;
 #endif
 } tNFA_EE_CBACK_DATA;
 
@@ -631,18 +626,23 @@ extern tNFA_STATUS NFA_EeSendData(tNFA_HANDLE ee_handle, uint16_t data_len,
 *******************************************************************************/
 extern tNFA_STATUS NFA_EeDisconnect(tNFA_HANDLE ee_handle);
 
-#ifdef ST21NFC
 /*******************************************************************************
 **
-** Function         NFA_EePowerCtrl
+** Function         NFA_EePowerAndLinkCtrl
 **
-** Description
+** Description      This Control Message is used by the DH to constrain the way
+**                  the NFCC manages the power supply and communication links
+**                  between the NFCC and its connected NFCEEs.
 **
-** Returns          NFA_STATUS_OK if successful
+** Returns          NFA_STATUS_OK if successfully initiated
+**                  NFA_STATUS_FAILED otherwise
+**                  NFA_STATUS_INVALID_PARAM If bad parameter
 **
 *******************************************************************************/
-extern tNFA_STATUS NFA_EePowerCtrl(tNFA_HANDLE ee_handle, uint8_t config);
+extern tNFA_STATUS NFA_EePowerAndLinkCtrl(tNFA_HANDLE ee_handle,
+                                          uint8_t config);
 
+#ifdef ST21NFC
 /*******************************************************************************
 **
 ** Function         NFA_EeForceRouting
@@ -676,5 +676,17 @@ extern tNFA_STATUS NFA_EeStopForceRouting();
 *******************************************************************************/
 extern tNFA_STATUS NFA_EeClearRoutingTable(bool clear_sc);
 
+/*******************************************************************************
+**
+** Function         NFA_SetBlockingBit
+**
+** Description
+**
+** Returns          NFA_STATUS_OK if successful
+**
+*******************************************************************************/
+extern void NFA_SetBlockingBit(bool block);
+
 #endif
+
 #endif /* NFA_EE_API_H */

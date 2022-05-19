@@ -450,7 +450,7 @@ uint8_t nci_snd_deactivate_cmd(uint8_t de_act_type) {
     nfc_stop_timer(&nfc_cb.deactivate_timer);
     nfc_cb.flags &= ~NFC_FL_DEACTIVATING;
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Removing deactivate timer as polling was stopped separately",
+        "%s; Removing deactivate timer as polling was stopped separately",
         __func__);
   }
 #endif

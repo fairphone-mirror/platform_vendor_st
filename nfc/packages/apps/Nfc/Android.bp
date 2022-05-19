@@ -32,12 +32,15 @@ android_app {
 
     jni_libs: [
         "libstnfc_nci_jni",
-        "libnfc_st_dta_jni",
     ],
 
     libs: [
         "com.st.android.nfc_extensions",
     ],
+
+	uses_libs: [
+		"com.st.android.nfc_extensions"
+	],
 
     static_libs: ["androidx.appcompat_appcompat",
                  ],

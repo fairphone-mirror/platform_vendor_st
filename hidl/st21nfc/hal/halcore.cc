@@ -246,6 +246,7 @@ void HalDestroy(HALHANDLE hHAL) {
   msg.command = MSG_EXIT_REQUEST;
   msg.payload = 0;
   msg.length = 0;
+  msg.buffer = NULL;
 
   HalEnqueueThreadMessage(inst, &msg);
 
@@ -384,6 +385,7 @@ bool HalSendUpstream(HALHANDLE hHAL, const uint8_t* data, size_t size) {
     msg.command = MSG_RX_DATA;
     msg.payload = data;
     msg.length = size;
+    msg.buffer = NULL;
 
     if (HalEnqueueThreadMessage(inst, &msg)) {
       // Block until the protocol has taken a copy of the data

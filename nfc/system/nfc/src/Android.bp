@@ -1,3 +1,12 @@
+package {
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "system_nfc_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["st_system_nfc_license"],
+}
+
 // START system version
 cc_library {
     arch: {
@@ -29,13 +38,16 @@ cc_library {
         "libstnfcutils",
     ],
     cflags: [
+        "-DDYN_ALLOC=1",
         "-DBUILDCFG=1",
         "-DST21NFC",
         "-DST21NFC_DTA",
         "-Wall",
         "-Werror",
         "-Wimplicit-fallthrough",
+        "-DDCHECK_ALWAYS_ON"
     ],
+// START to build vendor version for factory tests
     target: {
         vendor: {
             exclude_shared_libs: [
@@ -48,6 +60,7 @@ cc_library {
 		    ],
         },
     },
+// END to build vendor version for factory tests
 	header_libs : [
 		"libutils_headers",
     ],
@@ -88,6 +101,40 @@ cc_library {
         "gki/common/*.cc",
         "gki/ulinux/*.cc",
     ],
+    required: [
+        // Provide a default libnfc-nci.conf in /system/etc for devices that
+        // does not ship one in /product
+        "libnfc-nci.conf-default",
+    ],
+    sanitize: {
+        misc_undefined: ["bounds"],
+        integer_overflow: true,
+        scs: true,
+    },
+
+}
+
+// START with fuzzers
+cc_defaults {
+    name: "stnfc_fuzzer_defaults",
+    host_supported: true,
+    native_coverage: true,
+    static_libs: [
+        "libstnfcutils",
+        "libcutils",
+        "liblog",
+        "libbase",
+        "libchrome",
+    ],
+    cflags: [
+        "-DBUILDCFG=1",
+        "-Wall",
+        "-Werror",
+        "-Wimplicit-fallthrough",
+        "-g",
+        "-DFUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION",
+        "-DGKI_ENABLE_BUF_CORRUPTION_CHECK=FALSE",
+    ],
     product_variables: {
         debuggable: {
             cflags: [
@@ -95,7 +142,80 @@ cc_library {
             ],
         },
     },
+    local_include_dirs: [
+        "include",
+        "gki/ulinux",
+        "gki/common",
+        "nfc/include",
+        "nfa/include",
+        "fuzzers/inc",
+    ],
 }
+
+cc_fuzz {
+    name: "stnfc_nci_fuzzer",
+    defaults: ["stnfc_fuzzer_defaults"],
+    srcs: [
+        "nfc/nci/*.cc",
+        "nfc/nfc/*.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+        "fuzzers/*.cc",
+        "fuzzers/nci/*.cc",
+    ],
+}
+
+cc_fuzz {
+    name: "stnfc_rw_fuzzer",
+    defaults: ["stnfc_fuzzer_defaults"],
+    srcs: [
+        "nfc/tags/rw_*.cc",
+        "nfc/tags/tags_int.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+        "fuzzers/*.cc",
+        "fuzzers/rw/*.cc",
+    ],
+}
+
+cc_fuzz {
+    name: "stnfc_ce_fuzzer",
+    defaults: ["stnfc_fuzzer_defaults"],
+    srcs: [
+        "nfc/tags/ce_*.cc",
+        "nfc/tags/tags_int.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+        "fuzzers/*.cc",
+        "fuzzers/ce/*.cc",
+    ],
+}
+
+cc_fuzz {
+    name: "stnfc_ndef_fuzzer",
+    defaults: ["stnfc_fuzzer_defaults"],
+    srcs: [
+        "nfa/dm/nfa_dm_ndef.cc",
+        "nfc/ndef/*.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+        "fuzzers/*.cc",
+        "fuzzers/ndef/*.cc",
+    ],
+}
+
+cc_fuzz {
+    name: "stnfc_llcp_fuzzer",
+    defaults: ["stnfc_fuzzer_defaults"],
+    srcs: [
+        "nfc/llcp/*.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+        "fuzzers/*.cc",
+        "fuzzers/llcp/*.cc",
+    ],
+}
+// END with fuzzers
 // END system version
 // START vendor version
 cc_library {
@@ -147,6 +267,7 @@ cc_library {
 	static: {
 		cflags: ["-fvisibility=hidden"],
 	},
+
     local_include_dirs: [
         "include",
         "gki/ulinux",
@@ -180,4 +301,3 @@ cc_library {
     },
 }
 // END vendor version
-

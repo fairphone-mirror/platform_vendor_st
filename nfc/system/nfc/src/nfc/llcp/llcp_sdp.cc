@@ -131,7 +131,7 @@ tLLCP_STATUS llcp_sdp_send_sdreq(uint8_t tid, char* p_name) {
   uint16_t available_bytes;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - tid=0x%x, ServiceName=%s", __func__, tid, p_name);
+      << StringPrintf("%s; tid=0x%x, ServiceName=%s", __func__, tid, p_name);
 
   /* if there is no pending SNL */
   if (!llcp_cb.sdp_cb.p_snl) {
@@ -226,7 +226,7 @@ static tLLCP_STATUS llcp_sdp_send_sdres(uint8_t tid, uint8_t sap) {
   uint16_t available_bytes;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - tid=0x%x, SAP=0x%x", __func__, tid, sap);
+      << StringPrintf("%s; tid=0x%x, SAP=0x%x", __func__, tid, sap);
 
   /* if there is no pending SNL */
   if (!llcp_cb.sdp_cb.p_snl) {
@@ -325,7 +325,7 @@ static void llcp_sdp_return_sap(uint8_t tid, uint8_t sap) {
   uint8_t i;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - tid=0x%x, SAP=0x%x", __func__, tid, sap);
+      << StringPrintf("%s; tid=0x%x, SAP=0x%x", __func__, tid, sap);
 
   for (i = 0; i < LLCP_MAX_SDP_TRANSAC; i++) {
     if ((llcp_cb.sdp_cb.transac[i].p_cback) &&
@@ -390,7 +390,7 @@ tLLCP_STATUS llcp_sdp_proc_snl(uint16_t sdu_length, uint8_t* p) {
       ((llcp_cb.lcb.agreed_major_version == LLCP_MIN_SNL_MAJOR_VERSION) &&
        (llcp_cb.lcb.agreed_minor_version < LLCP_MIN_SNL_MINOR_VERSION))) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - version number less than 1.1, SNL not "
+        "%s; version number less than 1.1, SNL not "
         "supported.",
         __func__);
     return LLCP_STATUS_FAIL;
@@ -402,21 +402,20 @@ tLLCP_STATUS llcp_sdp_proc_snl(uint16_t sdu_length, uint8_t* p) {
 
     switch (type) {
       case LLCP_SDREQ_TYPE:
-#ifndef ST21NFC_DTA
         if ((length > 1) /* TID and service name */
             &&
+#ifndef ST21NFC
             (sdu_length >= 2 + length)) /* type, length, TID and service name */
-        /* to be restore in CR12 that accepts both SYMM or SDREQ response
-         * in case SNL contains a valid SDREQ and any other bad parameters */
 #else
-        if ((length >= 1) /* TID and service name */
-            &&
+            /* Workaround in case end of service name string is badly detected
+             */
             (sdu_length == 2 + length)) /* type, length, TID and service name */
 #endif
         {
           p_value = p;
           BE_STREAM_TO_UINT8(tid, p_value);
           sap = llcp_sdp_get_sap_by_name((char*)p_value, (uint8_t)(length - 1));
+#ifndef ST21NFC
           /* fix to pass TC_CTO_TAR_BI_03_x (x=5) test case
            * As per the LLCP test specification v1.2.00 by receiving erroneous
            * SNL PDU i'e with improper service name "urn:nfc:sn:dta-co-echo-in",
@@ -430,67 +429,82 @@ tLLCP_STATUS llcp_sdp_proc_snl(uint16_t sdu_length, uint8_t* p) {
               llcp_sdp_send_sdres(tid, sap);
             }
           } else {
-#ifdef ST21NFC_DTA
-            /* if URI not registered or malformed, SDRES with SAP=0 sent
-             * transparently */
-            DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                "%s: URI not registered or malformed, sap sent in SDRES = %d",
-                __func__, sap);
 #endif
             llcp_sdp_send_sdres(tid, sap);
+#ifndef ST21NFC
           }
+#endif
         } else {
-          /* For P2P in LLCP mode TC_CTO_TAR_BI_03_x(x=3) fix
-           * Remove for CR12 as tid returned must be the one received in the
-           * request */
+#ifndef ST21NFC
+          /* For P2P in LLCP mode TC_CTO_TAR_BI_03_x(x=3) fix */
           if (appl_dta_mode_flag == 1 &&
               ((nfa_dm_cb.eDtaMode & 0x0F) == NFA_DTA_LLCP_MODE)) {
             LOG(ERROR) << StringPrintf("%s: Calling llcp_sdp_send_sdres",
                                        __func__);
+#endif
             tid = 0x01;
             sap = 0x00;
 
-            llcp_sdp_send_sdres(tid, sap);
+#ifdef ST21NFC
+            if ((!appl_dta_mode_flag) ||
+                (appl_dta_mode_flag &&
+                 ((nfa_dm_cb.eDtaMode & 0xF0) == NFA_DTA_CR12))) {
+              /* Applicable to NFC Forum CR11 and before */
+              llcp_sdp_send_sdres(tid, sap);
+            } else {
+              if (length == 1) {
+                /* For P2P in LLCP mode TC_CTO_TAR_BI_03_x(x=3) fix */
+                LOG(ERROR) << StringPrintf(
+                    "%s; Empty service name URI in LLCP_SDREQ_TYPE", __func__);
+                llcp_sdp_send_sdres(tid, sap);
+                break;
+              } else {
+                /* For P2P in LLCP mode TC_CTO_TAR_BI_03_x(x=5) fix */
+                /* Bad service name length, send SYMM */
+              }
+            }
+#else
+          llcp_sdp_send_sdres(tid, sap);
+        }
+#endif
+            LOG(ERROR) << StringPrintf("%s; bad length (%d) in LLCP_SDREQ_TYPE",
+                                       __func__, length);
           }
+          break;
 
-          LOG(ERROR) << StringPrintf("bad length (%d) in LLCP_SDREQ_TYPE",
-                                     length);
+          case LLCP_SDRES_TYPE:
+            if ((length == LLCP_SDRES_LEN)     /* TID and SAP */
+                && (sdu_length >= 2 + length)) /* type, length, TID and SAP */
+            {
+              p_value = p;
+              BE_STREAM_TO_UINT8(tid, p_value);
+              BE_STREAM_TO_UINT8(sap, p_value);
+              llcp_sdp_return_sap(tid, sap);
+            } else {
+              LOG(ERROR) << StringPrintf(
+                  "%s; bad length (%d) in LLCP_SDRES_TYPE", __func__, length);
+            }
+            break;
+
+          default:
+            LOG(WARNING) << StringPrintf("%s; Unknown type (0x%x) is ignored",
+                                         __func__, type);
+            break;
         }
-        break;
 
-      case LLCP_SDRES_TYPE:
-        if ((length == LLCP_SDRES_LEN)     /* TID and SAP */
-            && (sdu_length >= 2 + length)) /* type, length, TID and SAP */
+        if (sdu_length >= 2 + length) /* type, length, value */
         {
-          p_value = p;
-          BE_STREAM_TO_UINT8(tid, p_value);
-          BE_STREAM_TO_UINT8(sap, p_value);
-          llcp_sdp_return_sap(tid, sap);
+          sdu_length -= 2 + length;
+          p += length;
         } else {
-          LOG(ERROR) << StringPrintf("%s - bad length (%d) in LLCP_SDRES_TYPE",
-                                     __func__, length);
+          break;
         }
-        break;
-
-      default:
-        LOG(WARNING) << StringPrintf("%s - Unknown type (0x%x) is ignored",
-                                     __func__, type);
-        break;
     }
 
-    if (sdu_length >= 2 + length) /* type, length, value */
-    {
-      sdu_length -= 2 + length;
-      p += length;
+    if (sdu_length) {
+      LOG(ERROR) << StringPrintf("%s; Bad format of SNL", __func__);
+      return LLCP_STATUS_FAIL;
     } else {
-      break;
+      return LLCP_STATUS_SUCCESS;
     }
   }
-
-  if (sdu_length) {
-    LOG(ERROR) << StringPrintf("%s - Bad format of SNL", __func__);
-    return LLCP_STATUS_FAIL;
-  } else {
-    return LLCP_STATUS_SUCCESS;
-  }
-}

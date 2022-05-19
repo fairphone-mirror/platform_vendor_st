@@ -84,15 +84,13 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
 
         super.onCreate(savedInstanceState);
 
-        if (DBG) Log.d(TAG, "onCreate()");
-
-        setTheme(com.android.nfc.R.style.DiagAlertDayNight);
+        setTheme(com.android.nfc.R.style.DialogAlertDayNight);
 
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         registerReceiver(mReceiver, filter);
 
         if ((options == null || options.size() == 0) && failedComponent == null) {
-            Log.e(TAG, "No components passed in.");
+            Log.e(TAG, "onCreate() - No components passed in");
             finish();
             return;
         }
@@ -161,9 +159,7 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-
         if (DBG) Log.d(TAG, "onCreate()");
-
         Intent intent = getIntent();
         ArrayList<StApduServiceInfo> services =
                 intent.getParcelableArrayListExtra(EXTRA_APDU_SERVICES);
@@ -174,7 +170,6 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
 
     @Override
     public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-
         if (DBG) Log.d(TAG, "onItemClick()");
 
         DisplayAppInfo info = (DisplayAppInfo) mListAdapter.getItem(position);
@@ -194,7 +189,6 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
 
         public DisplayAppInfo(
                 StApduServiceInfo serviceInfo, CharSequence label, Drawable icon, Drawable banner) {
-            if (DBG) Log.d(TAG, "DisplayAppInfo - constructor");
             this.serviceInfo = serviceInfo;
             displayIcon = icon;
             displayLabel = label;
@@ -208,7 +202,6 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
         private List<DisplayAppInfo> mList;
 
         public ListAdapter(Context context, ArrayList<StApduServiceInfo> services) {
-            if (DBG) Log.d(TAG, "ListAdapter - constructor");
             mInflater = (LayoutInflater) context.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
             // For each component, get the corresponding app name and icon
             PackageManager pm = getPackageManager();
@@ -222,7 +215,11 @@ public class AppChooserActivity extends AlertActivity implements AdapterView.OnI
                 if (mIsPayment) {
                     banner = service.loadBanner(pm);
                     if (banner == null) {
-                        Log.e(TAG, "Not showing " + label + " because no banner specified.");
+                        Log.e(
+                                TAG,
+                                "ListAdapter() - Not showing "
+                                        + label
+                                        + " because no banner specified.");
                         continue;
                     }
                 }

@@ -27,6 +27,7 @@
 
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
 
 #include "nfc_target.h"
 
@@ -172,6 +173,11 @@ tNFC_STATUS RW_SendRawFrame(uint8_t* p_raw_data, uint16_t data_len) {
   uint8_t* p;
 
   if (rw_cb.p_cback) {
+    if (data_len > GKI_get_pool_bufsize(NFC_RW_POOL_ID) - NCI_MSG_OFFSET_SIZE -
+                       NCI_DATA_HDR_SIZE - 1) {
+      android_errorWriteLog(0x534e4554, "157650117");
+      return NFC_STATUS_FAILED;
+    }
     /* a valid opcode for RW - remove */
     p_data = (NFC_HDR*)GKI_getpoolbuf(NFC_RW_POOL_ID);
     if (p_data) {
@@ -181,7 +187,7 @@ tNFC_STATUS RW_SendRawFrame(uint8_t* p_raw_data, uint16_t data_len) {
       p_data->len = data_len;
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - RW SENT raw frame (0x%x)", __func__, data_len);
+          << StringPrintf("%s; RW SENT raw frame (0x%x)", __func__, data_len);
       status = NFC_SendData(NFC_RF_CONN_ID, p_data);
     }
   }
@@ -203,13 +209,12 @@ tNFC_STATUS RW_SetActivatedTagType(tNFC_ACTIVATE_DEVT* p_activate_params,
 
   /* check for null cback here / remove checks from rw_t?t */
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "RW_SetActivatedTagType protocol:%d, technology:%d, SAK:%d",
+      "%s; protocol:%d, technology:%d, SAK:%d", __func__,
       p_activate_params->protocol, p_activate_params->rf_tech_param.mode,
       p_activate_params->rf_tech_param.param.pa.sel_rsp);
 
   if (p_cback == nullptr) {
-    LOG(ERROR) << StringPrintf(
-        "RW_SetActivatedTagType called with NULL callback");
+    LOG(ERROR) << StringPrintf("%s; called with NULL callback", __func__);
     return (NFC_STATUS_FAILED);
   }
 
@@ -244,6 +249,37 @@ tNFC_STATUS RW_SetActivatedTagType(tNFC_ACTIVATE_DEVT* p_activate_params,
       break;
     }
   }
+
+#ifdef ST21NFC
+  // free buffer used for retransmission
+  if (rw_cb.tcb.t1t.p_cur_cmd_buf != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t1t.p_cur_cmd_buf);
+  }
+  if (rw_cb.tcb.t2t.p_cur_cmd_buf != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t2t.p_cur_cmd_buf);
+  }
+  if (rw_cb.tcb.t2t.p_sec_cmd_buf != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t2t.p_sec_cmd_buf);
+  }
+  if (rw_cb.tcb.t3t.p_cur_cmd_buf != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t3t.p_cur_cmd_buf);
+  }
+  if (rw_cb.tcb.t4t.p_data_to_free != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t4t.p_data_to_free);
+  }
+  if (rw_cb.tcb.t4t.p_retry_cmd != nullptr) {
+    GKI_freebuf(rw_cb.tcb.t4t.p_retry_cmd);
+  }
+  if (rw_cb.tcb.i93.p_retry_cmd != nullptr) {
+    GKI_freebuf(rw_cb.tcb.i93.p_retry_cmd);
+  }
+  if (rw_cb.tcb.mfc.p_cur_cmd_buf != nullptr) {
+    GKI_freebuf(rw_cb.tcb.mfc.p_cur_cmd_buf);
+  }
+  if (rw_cb.tcb.mfc.p_data_to_free != nullptr) {
+    GKI_freebuf(rw_cb.tcb.mfc.p_data_to_free);
+  }
+#endif
 
   /* Reset tag-specific area of control block */
   memset(&rw_cb.tcb, 0, sizeof(tRW_TCB));
@@ -312,7 +348,7 @@ tNFC_STATUS RW_SetActivatedTagType(tNFC_ACTIVATE_DEVT* p_activate_params,
 #endif
   else {
     rw_cb.tcb_type = RW_CB_TYPE_UNKNOWN;
-    LOG(ERROR) << StringPrintf("RW_SetActivatedTagType Invalid protocol");
+    LOG(ERROR) << StringPrintf("%s; Invalid protocol", __func__);
   }
 
   if (status != NFC_STATUS_OK) rw_cb.p_cback = nullptr;

@@ -26,9 +26,18 @@
 
 #include "JavaClassConstants.h"
 
-/* NCI 2.0 - Begin */
+#ifdef DLOG_IF
+#undef DLOG_IF
+#define DLOG_IF LOG_IF
+#endif
+
 #define TARGET_TYPE_V 5
-/* NCI 2.0 - End */
+// PROP_RAW_RF_MODE_AUTH_CMD
+#define PROP_AUTH_RF_RAW_MODE_CMD 0x17
+// PROP_AUTH_RF_RAW_MODE_CMD
+#define PROP_CTRL_RF_RAW_MODE_CMD 0x13
+// POLL_TX_TICK_INTERVAL
+#define NCI_PARAM_ID_PROP_POLL_TX_TICK_INTERVAL 0xA6
 
 namespace android {
 extern const char* gStNativeNfcManagerClassName;
@@ -40,9 +49,15 @@ int register_com_android_nfc_stNativeNfcSecureElement(JNIEnv* e);
 int register_com_android_nfc_NativeNfcStExtensions(JNIEnv* e);
 
 extern jmethodID gCachedNfcManagerNotifyDefaultRoutesSet;
-extern jmethodID gCachedNfcManagerNotifyESEUnrecoverable;
+extern jmethodID gCachedNfcManagerNotifyHwErrorReported;
+;
 
 /* Proprietary logging feature */
 extern jmethodID gCachedNfcManagerNotifyStLogData;
 extern jmethodID gCachedNfcManagerNotifyActionNtf;
+extern jmethodID gCachedNfcManagerNotifyIntfActivatedNtf;
+extern jmethodID gCachedNfcManagerNotifyRawAuthStatus;
+extern jmethodID gCachedNfcManagerNotifyDetectionFOD;
+
+extern jmethodID gCachedNfcManagerNotifyPollingLoopData;
 }  // namespace android

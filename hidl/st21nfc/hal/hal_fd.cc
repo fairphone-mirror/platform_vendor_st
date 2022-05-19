@@ -22,8 +22,12 @@
 #include <errno.h>
 #include <hardware/nfc.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include "android_logmsg.h"
 #include "halcore.h"
+#include "hal_auth.h"
+
 /* Initialize fw info structure pointer used to access fw info structure */
 FWInfo *mFWInfo = NULL;
 FILE *mFwFileBin;
@@ -74,6 +78,9 @@ const char **loader_patch;
 const char *loader_patch_size_tab;
 uint8_t *pCmdLd;
 int ld_count = 0;
+
+char config_name_suffix[MAX_DATA_CONFIG_PATH_LEN];
+
 extern const int loader_RA7_patch_version;
 extern const int loader_RA7_patch_cmd_nb;
 extern const char loader_RA7_patch_AuthKeyId;
@@ -128,6 +135,28 @@ static const char *get_fw_default_cfg_name() {
   }
 }
 
+static const char *get_fw_template_cfg_name() {
+  if (mFWInfo->chipHwVersion == HW_ST54J) {
+    return "st54j_conf_%s.txt";
+  } else if (mFWInfo->chipHwVersion == HW_NFCD) {
+    return "st21nfc_conf_%s.txt";
+  } else {
+    // default
+    return "st21nfc_conf_%s.txt";
+  }
+}
+
+static int file_exist(const char *filename) {
+  struct stat buffer;
+  return (stat(filename, &buffer) == 0);
+}
+
+static int getconfiguration_id(char *config_file) {
+  // generating a generic config file name based on the target details
+  snprintf(config_file, MAX_DATA_CONFIG_PATH_LEN, get_fw_template_cfg_name(),
+           config_name_suffix);
+  return 0;
+}
 /**
  * Open firmware and config file and parse their content
  * Returns a bitmask of what is available and fills the information
@@ -138,6 +167,7 @@ static void hal_fd_load_files() {
   char ConfPath[256];
   char fwBinName[256];
   char fwConfName[256];
+  char fwAltConfName[256];
   STLOG_HAL_D("  %s - enter", __func__);
 
   if (!GetStrValue(NAME_STNFC_FW_PATH_STORAGE, (char *)FwPath,
@@ -147,7 +177,15 @@ static void hal_fd_load_files() {
         "/vendor/firmware/ "
         "\n",
         __func__);
-    strcpy(FwPath, "/vendor/firmware/");
+    strlcpy(FwPath, "/vendor/firmware/", sizeof(FwPath));
+  }
+  if (!GetStrValue(NAME_STNFC_FW_CONF_STORAGE, (char *)ConfPath,
+                   sizeof(ConfPath))) {
+    STLOG_HAL_D(
+        "%s - FW config path not found in conf. use default location "
+        "/vendor/etc/\n",
+        __func__);
+    strlcpy(ConfPath, "/vendor/etc/", sizeof(ConfPath));
   }
 
   if (!GetStrValue(NAME_STNFC_FW_BIN_NAME, (char *)fwBinName,
@@ -158,7 +196,7 @@ static void hal_fd_load_files() {
         "%s - FW binary file name not found in conf. use default name "
         "%s \n",
         __func__, defaultfwfile);
-    strcpy(fwBinName, defaultfwfile);
+    strlcpy(fwBinName, defaultfwfile, sizeof(fwBinName));
   }
 
   if (!GetStrValue(NAME_STNFC_FW_CONF_NAME, (char *)fwConfName,
@@ -166,21 +204,30 @@ static void hal_fd_load_files() {
     const char *defaultcfgfile = get_fw_default_cfg_name();
     STLOG_HAL_D(
         "%s - FW config file name not found in conf. use default name "
-        "/vendor/etc/%s\n",
-        __func__, defaultcfgfile);
-    strcpy(fwConfName, "/vendor/etc/");
-    strncat(fwConfName, defaultcfgfile, sizeof(fwConfName) - 1);
+        "%s/%s\n",
+        __func__, ConfPath, defaultcfgfile);
+    strlcpy(fwConfName, ConfPath, sizeof(fwConfName));
+    strlcat(fwConfName, defaultcfgfile, sizeof(fwConfName));
   }
 
   // Getting information about FW patch, if any
-  strcpy(ConfPath, FwPath);
-  strncat(FwPath, fwBinName, sizeof(FwPath) - 1);
-  if (fwConfName[0] == '/') {
-    // absolute path
-    strcpy(ConfPath, fwConfName);
-  } else {
-    // relative to STNFC_FW_PATH_STORAGE
-    strncat(ConfPath, fwConfName, sizeof(ConfPath) - 1);
+  strlcat(FwPath, fwBinName, sizeof(FwPath));
+
+  // check if platfrom-specific FW configuration file exists
+  getconfiguration_id(fwAltConfName);
+  strlcat(ConfPath, fwAltConfName, sizeof(ConfPath));
+  if (!file_exist(ConfPath)) {
+    if (fwConfName[0] == '/') {
+      // absolute path
+      strlcpy(ConfPath, fwConfName, sizeof(ConfPath));
+    } else {
+      if (!GetStrValue(NAME_STNFC_FW_CONF_STORAGE, (char *)ConfPath,
+                       sizeof(ConfPath))) {
+        strlcpy(ConfPath, "/vendor/etc/", sizeof(ConfPath));
+      }
+      // relative to STNFC_FW_PATH_STORAGE
+      strlcat(ConfPath, fwConfName, sizeof(ConfPath));
+    }
   }
   STLOG_HAL_D("%s - FW update file = %s", __func__, FwPath);
   STLOG_HAL_D("%s - FW config file = %s", __func__, ConfPath);
@@ -191,11 +238,18 @@ static void hal_fd_load_files() {
   } else {
     STLOG_HAL_D("%s - %s file detected\n", __func__, fwBinName);
 
-    fread(mBinData, sizeof(uint8_t), 4, mFwFileBin);
+    int ret = fread(mBinData, sizeof(uint8_t), 4, mFwFileBin);
+    if (ret != 4) {
+      STLOG_HAL_E("%s Wrong read nb\n", __func__);
+    }
     mFWInfo->fileFwVersion =
         mBinData[0] << 24 | mBinData[1] << 16 | mBinData[2] << 8 | mBinData[3];
 
-    fread(mApduAuthent, sizeof(uint8_t), 24, mFwFileBin);
+    ret = fread(mApduAuthent, sizeof(uint8_t), 24, mFwFileBin);
+    if (ret != 24) {
+      STLOG_HAL_E("%s Wrong read nb\n", __func__);
+    }
+
     // We use the last byte of the auth command to discriminate at the moment.
     // it can be extended in case of conflict later.
     switch (mApduAuthent[23]) {
@@ -318,6 +372,8 @@ void hal_fd_close() {
  */
 
 uint8_t ft_cmd_HwReset(uint8_t *pdata, uint8_t *clf_mode, bool force) {
+  bool params_needed = false;
+  bool auth_requested = false;
   STLOG_HAL_D("  %s - execution", __func__);
 
   // parse the CORE_RESET_NTF firstly.
@@ -482,9 +538,25 @@ uint8_t ft_cmd_HwReset(uint8_t *pdata, uint8_t *clf_mode, bool force) {
   if ((mFWInfo->fileCustVersion != 0) &&
       (mFWInfo->chipCustVersion != mFWInfo->fileCustVersion) &&
       (mFWInfo->chipCustVersion != 0xEFAC /* DTA */)) {
+    if (mCustomParamFailed) {
+      STLOG_HAL_D("%s - Parameters update needed but failed\n", __func__);
+      return FU_ERROR;
+    }
+    params_needed = true;
+  }
+
+  auth_requested = AuthCheckCoreResetNtf(pdata, params_needed);
+  if (auth_requested) {
+    STLOG_HAL_D("%s - Need to chech AUTH status\n", __func__);
+    return FU_AUTH;
+  } else {
+    // We can unload the library, no further calls will be made.
+    AuthCheckUnload();
+  }
+  if (params_needed) {
     STLOG_HAL_D("%s - Need to apply new custom configuration settings\n",
                 __func__);
-    return (mCustomParamFailed) ? FU_ERROR : FU_UPDATE_PARAMS;
+    return FU_UPDATE_PARAMS;
   }
 
   STLOG_HAL_D("%s - Nothing to do\n", __func__);
@@ -651,21 +723,16 @@ void LdUpdateHandler(HALHANDLE mHalHandle, uint16_t data_len, uint8_t *p_data) {
           }
         } else {
           STLOG_HAL_D("%s : LD flash not succeeded", __func__);
+          ld_count = 0;
           SendExitLoadMode(mHalHandle);
         }
       }
       break;
 
     case HAL_FD_STATE_EXIT_APDU:  // 2
-      if ((p_data[data_len - 2] == 0x90) && (p_data[data_len - 1] == 0x00)) {
-        I2cResetPulse();
-        hal_wrapper_set_state(HAL_WRAPPER_STATE_OPEN);
-        mHalFDState = HAL_FD_STATE_AUTHENTICATE;
-      } else {
-        I2cResetPulse();
-        hal_wrapper_set_state(HAL_WRAPPER_STATE_OPEN);
-        mHalFDState = HAL_FD_STATE_AUTHENTICATE;
-      }
+      I2cResetPulse();
+      hal_wrapper_set_state(HAL_WRAPPER_STATE_OPEN);
+      mHalFDState = HAL_FD_STATE_AUTHENTICATE;
       break;
 
     default:
@@ -929,6 +996,7 @@ void ApplyCustomParamHandler(HALHANDLE mHalHandle, uint16_t data_len,
             // CORE_INIT_RSP
           } else if (mFWInfo->hibernate_exited == 1) {
             if (getNextCommandInTxt(txtCmd, &txtCmdLen)) {
+              AuthCheckConfigCommand(txtCmd, txtCmdLen);
               if (!HalSendDownstream(mHalHandle, txtCmd, txtCmdLen)) {
                 STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
               }
@@ -945,7 +1013,17 @@ void ApplyCustomParamHandler(HALHANDLE mHalHandle, uint16_t data_len,
 
       case 0x4f:
         if (mFWInfo->hibernate_exited == 1) {
-          if (getNextCommandInTxt(txtCmd, &txtCmdLen)) {
+          // Check if an error has occured for PROP_SET_CONFIG_CMD
+          if (p_data[3] != 0x00) {
+            STLOG_HAL_D("%s - Error in custom file, retry", __func__);
+            // should we need to limit number of retry ? to be decided if this
+            // error is found
+            usleep(5000);
+            if (!HalSendDownstream(mHalHandle, txtCmd, txtCmdLen)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+          } else if (getNextCommandInTxt(txtCmd, &txtCmdLen)) {
+            AuthCheckConfigCommand(txtCmd, txtCmdLen);
             if (!HalSendDownstream(mHalHandle, txtCmd, txtCmdLen)) {
               STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
             }
@@ -953,12 +1031,6 @@ void ApplyCustomParamHandler(HALHANDLE mHalHandle, uint16_t data_len,
             STLOG_HAL_D("%s - EOF of custom file", __func__);
             mCustomParamDone = true;
             I2cResetPulse();
-          }
-
-          // Check if an error has occured for PROP_SET_CONFIG_CMD
-          // Only log a warning, do not exit code
-          if (p_data[3] != 0x00) {
-            STLOG_HAL_D("%s - Error in custom file, continue anyway", __func__);
           }
         }
         break;
@@ -995,9 +1067,10 @@ void ApplyCustomParamHandler(HALHANDLE mHalHandle, uint16_t data_len,
             }
             // CORE_INIT_RSP
           } else if (mFWInfo->hibernate_exited == 1) {
-            if ((fread(mBinData, sizeof(uint8_t), 3, mCustomFileBin)) &&
+            if ((fread(mBinData, sizeof(uint8_t), 3, mCustomFileBin) == 3) &&
                 (fread(mBinData + 3, sizeof(uint8_t), mBinData[2],
-                       mCustomFileBin))) {
+                       mCustomFileBin) == mBinData[2])) {
+              AuthCheckConfigCommand(mBinData, mBinData[2] + 3);
               if (!HalSendDownstream(mHalHandle, mBinData, mBinData[2] + 3)) {
                 STLOG_HAL_E("%s - SendDownstream failed", __func__);
               }
@@ -1017,6 +1090,7 @@ void ApplyCustomParamHandler(HALHANDLE mHalHandle, uint16_t data_len,
           if ((fread(mBinData, sizeof(uint8_t), 3, mCustomFileBin) == 3) &&
               (fread(mBinData + 3, sizeof(uint8_t), mBinData[2],
                      mCustomFileBin) == mBinData[2])) {
+            AuthCheckConfigCommand(mBinData, mBinData[2] + 3);
             if (!HalSendDownstream(mHalHandle, mBinData, mBinData[2] + 3)) {
               STLOG_HAL_E("%s - SendDownstream failed", __func__);
             }

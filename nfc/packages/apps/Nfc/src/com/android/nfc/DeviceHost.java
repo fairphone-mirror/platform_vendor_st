@@ -86,6 +86,8 @@ public interface DeviceHost {
 
         public void onEeUpdated();
 
+        public void onHwErrorReported();
+
         public void onDefaultRoutesSet(
                 int aidRoute,
                 int mifareRoute,
@@ -94,11 +96,17 @@ public interface DeviceHost {
                 int abTechRoute,
                 int scRoute);
 
-        public void onESEUnrecoverableError();
+        public void onDetectionFOD(int FodReason);
 
         public void onStLogData(int logtype, byte[][] data);
 
         public void onActionNtfReceived(int nfcee, byte[] data);
+
+        public void onRawAuthReceived(boolean status);
+
+        public void onIntfActivatedNtfReceived(byte[] data);
+
+        public void onPollingLoopData(String data);
     }
 
     public interface TagEndpoint {
@@ -137,6 +145,8 @@ public interface DeviceHost {
 
         NdefMessage findAndReadNdef();
 
+        NdefMessage ReadNdef();
+
         boolean formatNdef(byte[] key);
 
         boolean isNdefFormatable();
@@ -144,6 +154,8 @@ public interface DeviceHost {
         boolean makeReadOnly();
 
         int getConnectedTechnology();
+
+        void endPreviousPresenceCheck();
     }
 
     public interface TagDisconnectedCallback {
@@ -245,9 +257,7 @@ public interface DeviceHost {
 
     public boolean sendRawFrame(byte[] data);
 
-    public boolean routeAid(byte[] aid, int route, int aidInfo);
-
-    public boolean setDefaultRoute(int defaultRouteEntry, int nonAidBasedRoute);
+    public boolean routeAid(byte[] aid, int route, int aidInfo, int power);
 
     public boolean unrouteAid(byte[] aid);
 
@@ -319,4 +329,12 @@ public interface DeviceHost {
     public void shutdown();
 
     public boolean setNfcSecure(boolean enable);
+
+    public String getNfaStorageDir();
+
+    /** Start or stop RF polling */
+    void startStopPolling(boolean enable);
+
+    /** Set NFCC power state by sending NFCEE_POWER_AND_LINK_CNTRL_CMD */
+    void setNfceePowerAndLinkCtrl(boolean enable);
 }

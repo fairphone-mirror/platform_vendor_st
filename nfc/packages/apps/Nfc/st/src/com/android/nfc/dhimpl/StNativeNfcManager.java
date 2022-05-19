@@ -130,15 +130,10 @@ public class StNativeNfcManager implements StDeviceHost {
     public native boolean sendRawFrame(byte[] data);
 
     @Override
-    public native boolean routeAid(byte[] aid, int route, int aidInfo);
-
-    @Override
-    public native boolean setDefaultRoute(int defaultRouteEntry, int nonAidBasedRouteEntry);
+    public native boolean routeAid(byte[] aid, int route, int aidInfo, int power);
 
     @Override
     public native boolean unrouteAid(byte[] aid);
-
-    public native boolean doSetRoutingEntry(int type, int value, int route, int power);
 
     public native boolean clearAidTable();
 
@@ -146,7 +141,7 @@ public class StNativeNfcManager implements StDeviceHost {
 
     public native void stopforceRouting();
 
-    public native void NfceeDiscover();
+    public native void nfceeDiscover();
 
     @Override
     public native boolean commitRouting();
@@ -354,6 +349,8 @@ public class StNativeNfcManager implements StDeviceHost {
 
     public native int getAidTableSize();
 
+    public native int getRemainingAidTableSize();
+
     private native void doSetP2pInitiatorModes(int modes);
 
     @Override
@@ -415,6 +412,23 @@ public class StNativeNfcManager implements StDeviceHost {
         return doSetNfcSecure(enable);
     }
 
+    @Override
+    public native String getNfaStorageDir();
+
+    private native void doStartStopPolling(boolean start);
+
+    @Override
+    public void startStopPolling(boolean start) {
+        doStartStopPolling(start);
+    }
+
+    private native void doSetNfceePowerAndLinkCtrl(boolean enable);
+
+    @Override
+    public void setNfceePowerAndLinkCtrl(boolean enable) {
+        doSetNfceePowerAndLinkCtrl(enable);
+    }
+
     /** Notifies Ndef Message (TODO: rename into notifyTargetDiscovered) */
     private void notifyNdefMessageListeners(StNativeNfcTag tag) {
         mListener.onRemoteEndpointDiscovered(tag);
@@ -463,6 +477,10 @@ public class StNativeNfcManager implements StDeviceHost {
         mListener.onEeUpdated();
     }
 
+    private void notifyHwErrorReported() {
+        mListener.onHwErrorReported();
+    }
+
     private void notifyDefaultRoutesSet(
             int aidRoute,
             int mifareRoute,
@@ -474,8 +492,8 @@ public class StNativeNfcManager implements StDeviceHost {
                 aidRoute, mifareRoute, isoDepRoute, felicaRoute, abTechRoute, scRoute);
     }
 
-    private void notifyESEUnrecoverable() {
-        mListener.onESEUnrecoverableError();
+    private void notifyDetectionFOD(int FodReason) {
+        mListener.onDetectionFOD(FodReason);
     }
     // ST proprietary Logging feature
     public native void enableStLog(boolean enabled);
@@ -490,6 +508,9 @@ public class StNativeNfcManager implements StDeviceHost {
     // Wallet: mute tech on demand
     public native boolean doSetMuteTech(
             boolean muteA, boolean muteB, boolean muteF, boolean isCommitNeeded);
+
+    // mute All tech
+    public native boolean doMuteAllTech(boolean doMute);
 
     // NfcSettingsAdapter
     public native void setUserDefaultRoutesPref(
@@ -510,9 +531,27 @@ public class StNativeNfcManager implements StDeviceHost {
     // RF_NFCEE_ACTION_NTF callback for the Wallet
     public native void enableActionNtf(boolean enabled);
 
+    public native boolean isMultiTag();
+
     private void notifyActionNtf(int nfcee, byte[] data) {
         mListener.onActionNtfReceived(nfcee, data);
     }
 
     public native boolean setForceSAK(boolean enabled, int sak);
+
+    private void notifyRawAuthStatus(boolean status) {
+        mListener.onRawAuthReceived(status);
+    }
+
+    public native void enableIntfActivatedNtf(boolean enabled);
+
+    private void notifyIntfActivatedNtf(byte[] data) {
+        mListener.onIntfActivatedNtfReceived(data);
+    }
+
+    public native void enablePollingLoopSpy(boolean enabled);
+
+    private void notifyPollingLoopData(String data) {
+        mListener.onPollingLoopData(data);
+    }
 }

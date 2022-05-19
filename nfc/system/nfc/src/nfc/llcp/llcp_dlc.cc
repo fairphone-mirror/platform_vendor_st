@@ -32,6 +32,9 @@
 #include "llcp_defs.h"
 #include "llcp_int.h"
 #include "nfc_int.h"
+#ifdef ST21NFC
+#include "nfa_dm_int.h"
+#endif
 
 using android::base::StringPrintf;
 
@@ -68,7 +71,7 @@ tLLCP_STATUS llcp_dlsm_execute(tLLCP_DLCB* p_dlcb, tLLCP_DLC_EVENT event,
   tLLCP_STATUS status;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - DLC (0x%02X) - state: %s, evt: %s", __func__, p_dlcb->local_sap,
+      "%s; DLC (0x%02X) - state: %s, evt: %s", __func__, p_dlcb->local_sap,
       llcp_dlsm_get_state_name(p_dlcb->state).c_str(),
       llcp_dlsm_get_event_name(event).c_str());
 
@@ -145,15 +148,16 @@ static tLLCP_STATUS llcp_dlsm_idle(tLLCP_DLCB* p_dlcb, tLLCP_DLC_EVENT event,
 
       if (p_params->miu > llcp_cb.lcb.peer_miu) {
         LOG(WARNING) << StringPrintf(
-            "Peer sent data link MIU bigger than peer's "
-            "link MIU");
-#ifndef ST21NFC_DTA
+            "%s; Peer sent data link MIU bigger than peer's "
+            "link MIU",
+            __func__);
+#ifndef ST21NFC
         /* Needed for NFC-Forum TC_CTO_INI_BV_03_x */
         p_params->miu = llcp_cb.lcb.peer_miu;
 #endif
       }
 
-#ifdef ST21NFC_DTA
+#ifdef ST21NFC
       /* Needed for NFC-Forum TC_CTO_INI_BV_03_x */
       /* update remote miu with received value from CONNECT */
       llcp_cb.lcb.peer_miu = p_params->miu;
@@ -171,7 +175,7 @@ static tLLCP_STATUS llcp_dlsm_idle(tLLCP_DLCB* p_dlcb, tLLCP_DLC_EVENT event,
       p_dlcb->remote_rw = p_params->rw;
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Remote MIU:%d, RW:%d", __func__,
+          << StringPrintf("%s; Remote MIU:%d, RW:%d", __func__,
                           p_dlcb->remote_miu, p_dlcb->remote_rw);
 
       /* wait for response from upper layer */
@@ -187,7 +191,7 @@ static tLLCP_STATUS llcp_dlsm_idle(tLLCP_DLCB* p_dlcb, tLLCP_DLC_EVENT event,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       status = LLCP_STATUS_FAIL;
       break;
   }
@@ -223,19 +227,18 @@ static tLLCP_STATUS llcp_dlsm_w4_remote_resp(tLLCP_DLCB* p_dlcb,
       /* data link MIU must be up to link MIU */
       if (p_params->miu > llcp_cb.lcb.peer_miu) {
         LOG(WARNING) << StringPrintf(
-            "%s - Peer sent data link MIU bigger than "
+            "%s; Peer sent data link MIU bigger than "
             "peer's link MIU",
             __func__);
-#ifndef ST21NFC_DTA
+#ifndef ST21NFC
         /* Needed for NFC-Forum TC_CTO_INI_BV_03_x */
         p_params->miu = llcp_cb.lcb.peer_miu;
 #endif
       }
 
-#ifdef ST21NFC_DTA
+#ifdef ST21NFC
       /* Needed for NFC-Forum TC_CTO_INI_BV_03_x */
       /* update remote miu with received value from CC */
-      // still needed?
       llcp_cb.lcb.peer_miu = p_params->miu;
 #endif
 
@@ -243,7 +246,7 @@ static tLLCP_STATUS llcp_dlsm_w4_remote_resp(tLLCP_DLCB* p_dlcb,
       p_dlcb->remote_rw = p_params->rw;
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Remote MIU:%d, RW:%d", __func__,
+          << StringPrintf("%s; Remote MIU:%d, RW:%d", __func__,
                           p_dlcb->remote_miu, p_dlcb->remote_rw);
 
       p_dlcb->state = LLCP_DLC_STATE_CONNECTED;
@@ -293,7 +296,7 @@ static tLLCP_STATUS llcp_dlsm_w4_remote_resp(tLLCP_DLCB* p_dlcb,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       status = LLCP_STATUS_FAIL;
       break;
   }
@@ -381,7 +384,7 @@ static tLLCP_STATUS llcp_dlsm_w4_local_resp(tLLCP_DLCB* p_dlcb,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       status = LLCP_STATUS_FAIL;
       break;
   }
@@ -467,7 +470,7 @@ static tLLCP_STATUS llcp_dlsm_connected(tLLCP_DLCB* p_dlcb,
              p_dlcb->remote_rw)) /*if enough data to send next round */
         {
           DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-              "%s - Data link (SSAP:DSAP=0x%X:0x%X) "
+              "%s; Data link (SSAP:DSAP=0x%X:0x%X) "
               "congested: xmit_q.count=%d",
               __func__, p_dlcb->local_sap, p_dlcb->remote_sap,
               p_dlcb->i_xmit_q.count);
@@ -478,7 +481,7 @@ static tLLCP_STATUS llcp_dlsm_connected(tLLCP_DLCB* p_dlcb,
           status = LLCP_STATUS_CONGESTED;
         }
       } else {
-        LOG(ERROR) << StringPrintf("%s - Remote RW is zero: discard data",
+        LOG(ERROR) << StringPrintf("%s; Remote RW is zero: discard data",
                                    __func__);
         /* buffer will be freed when returned to API function */
         status = LLCP_STATUS_FAIL;
@@ -511,7 +514,7 @@ static tLLCP_STATUS llcp_dlsm_connected(tLLCP_DLCB* p_dlcb,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       status = LLCP_STATUS_FAIL;
       break;
   }
@@ -572,7 +575,7 @@ static tLLCP_STATUS llcp_dlsm_w4_remote_dm(tLLCP_DLCB* p_dlcb,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected event", __func__);
+      LOG(ERROR) << StringPrintf("%s; Unexpected event", __func__);
       status = LLCP_STATUS_FAIL;
       break;
   }
@@ -621,7 +624,7 @@ tLLCP_DLCB* llcp_dlc_find_dlcb_by_sap(uint8_t local_sap, uint8_t remote_sap) {
 void llcp_dlc_flush_q(tLLCP_DLCB* p_dlcb) {
   if (p_dlcb) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - local SAP:0x%02X", __func__, p_dlcb->local_sap);
+        << StringPrintf("%s; local SAP:0x%02X", __func__, p_dlcb->local_sap);
 
     /* Release any held buffers */
     while (p_dlcb->i_xmit_q.p_first) {
@@ -632,7 +635,7 @@ void llcp_dlc_flush_q(tLLCP_DLCB* p_dlcb) {
     /* discard any received I PDU on data link  including in AGF */
     LLCP_FlushDataLinkRxData(p_dlcb->local_sap, p_dlcb->remote_sap);
   } else {
-    LOG(ERROR) << StringPrintf("%s - p_dlcb is NULL", __func__);
+    LOG(ERROR) << StringPrintf("%s; p_dlcb is NULL", __func__);
   }
 }
 
@@ -664,7 +667,7 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
 
   if ((p_app_cb == nullptr) || (p_app_cb->p_app_cback == nullptr) ||
       ((p_app_cb->link_type & LLCP_LINK_TYPE_DATA_LINK_CONNECTION) == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Unregistered SAP:0x%x", __func__, dsap);
+    LOG(ERROR) << StringPrintf("%s; Unregistered SAP:0x%x", __func__, dsap);
     llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
     return;
   }
@@ -675,32 +678,33 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
 
   /* parse CONNECT PDU and get connection parameters */
   if (llcp_util_parse_connect(p_data, length, &params) != LLCP_STATUS_SUCCESS) {
-    LOG(ERROR) << StringPrintf("%s - Bad format CONNECT", __func__);
+    LOG(ERROR) << StringPrintf("%s; Bad format CONNECT", __func__);
 
     /* fix to pass TC_CTO_TAR_BI_02_x (x=5) test case
      * As per the LLCP test specification v1.2.00 by receiving erroneous SNL PDU
      * i'e with improper length and service name "urn:nfc:sn:dta-co-echo-in",
      * the IUT should not send any PDU except SYMM PDU */
-
+#ifndef ST21NFC
     if (appl_dta_mode_flag == 1 &&
         p_data[1] == strlen((const char*)&p_data[2])) {
       DLOG_IF(INFO, nfc_debug_enabled)
           << StringPrintf("%s: Strings are not equal", __func__);
       llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
     } else {
-#ifndef ST21NFC_DTA
       llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
-#else
-      /* Workaround for TC_CTO_TAR_BI_02_4 for CR11
-       * sn size test condition to be removed for CR12 where test will accept
-       * that the IUT responds with a Disconnected Mode PDU in case the LLC
-       * parameters are wrongly formatted
-       */
-      if (strlen(params.sn) == 0) {
-        llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_APP_REJECTED);
-      }
-#endif
     }
+#else
+    if (!appl_dta_mode_flag) {
+      llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
+    } else {
+      if ((nfa_dm_cb.eDtaMode & 0xF0) != NFA_DTA_CR12) {
+        /* else if CONNECT params length invalid, send SYMM PDU in
+         * NFC Forum CR11 and before */
+      } else {
+        llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
+      }
+    }
+#endif
     return;
   }
 
@@ -722,14 +726,13 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
     }
 
     if (dsap == LLCP_SAP_SDP) {
-      LOG(ERROR) << StringPrintf("%s - SDP doesn't accept connection",
-                                 __func__);
+      LOG(ERROR) << StringPrintf("%s; SDP doesn't accept connection", __func__);
 
       llcp_util_send_dm(ssap, LLCP_SAP_SDP,
                         LLCP_SAP_DM_REASON_PERM_REJECT_THIS);
       return;
     } else if (dsap == 0) {
-      LOG(ERROR) << StringPrintf("%s - Unregistered Service:%s", __func__,
+      LOG(ERROR) << StringPrintf("%s; Unregistered Service:%s", __func__,
                                  params.sn);
 
       llcp_util_send_dm(ssap, LLCP_SAP_SDP, LLCP_SAP_DM_REASON_NO_SERVICE);
@@ -741,7 +744,7 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
       if ((p_app_cb == nullptr) || (p_app_cb->p_app_cback == nullptr) ||
           ((p_app_cb->link_type & LLCP_LINK_TYPE_DATA_LINK_CONNECTION) == 0)) {
         LOG(ERROR) << StringPrintf(
-            "%s - SAP(0x%x) doesn't support "
+            "%s; SAP(0x%x) doesn't support "
             "connection-oriented",
             __func__, dsap);
         llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_SERVICE);
@@ -753,9 +756,9 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
   /* check if any data link */
   p_dlcb = llcp_dlc_find_dlcb_by_sap(dsap, ssap);
   if (p_dlcb) {
-    LOG(ERROR) << StringPrintf("%s - Data link is already established",
+    LOG(ERROR) << StringPrintf("%s; Data link is already established",
                                __func__);
-#ifndef ST21NFC_DTA
+#ifndef ST21NFC
     llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_TEMP_REJECT_THIS);
 #else
     llcp_util_send_frmr(p_dlcb, LLCP_FRMR_W_ERROR_FLAG, LLCP_PDU_CONNECT_TYPE,
@@ -771,11 +774,11 @@ static void llcp_dlc_proc_connect_pdu(uint8_t dsap, uint8_t ssap,
       status =
           llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_PEER_CONNECT_IND, &params);
       if (status != LLCP_STATUS_SUCCESS) {
-        LOG(ERROR) << StringPrintf("%s - Error in state machine", __func__);
+        LOG(ERROR) << StringPrintf("%s; Error in state machine", __func__);
         llcp_util_deallocate_data_link(p_dlcb);
       }
     } else {
-      LOG(ERROR) << StringPrintf("%s - Out of resource", __func__);
+      LOG(ERROR) << StringPrintf("%s; Out of resource", __func__);
       llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_TEMP_REJECT_ANY);
     }
   }
@@ -800,7 +803,7 @@ static void llcp_dlc_proc_disc_pdu(uint8_t dsap, uint8_t ssap,
   if (p_dlcb) {
     if (length > 0) {
       LOG(ERROR) << StringPrintf(
-          "%s - Received extra data (%d bytes) in DISC "
+          "%s; Received extra data (%d bytes) in DISC "
           "PDU",
           __func__, length);
 
@@ -812,8 +815,8 @@ static void llcp_dlc_proc_disc_pdu(uint8_t dsap, uint8_t ssap,
       llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_PEER_DISCONNECT_IND, nullptr);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link for SAP (0x%x,0x%x)",
-                               __func__, dsap, ssap);
+    LOG(ERROR) << StringPrintf("%s; No data link for SAP (0x%x,0x%x)", __func__,
+                               dsap, ssap);
   }
 }
 
@@ -846,7 +849,7 @@ static void llcp_dlc_proc_cc_pdu(uint8_t dsap, uint8_t ssap, uint16_t length,
       status =
           llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_PEER_CONNECT_CFM, &params);
       if (status != LLCP_STATUS_SUCCESS) {
-        LOG(ERROR) << StringPrintf("%s - Error in state machine", __func__);
+        LOG(ERROR) << StringPrintf("%s; Error in state machine", __func__);
         llcp_util_deallocate_data_link(p_dlcb);
       }
     } else {
@@ -856,8 +859,8 @@ static void llcp_dlc_proc_cc_pdu(uint8_t dsap, uint8_t ssap, uint16_t length,
       llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_FRAME_ERROR, nullptr);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link for SAP (0x%x,0x%x)",
-                               __func__, dsap, ssap);
+    LOG(ERROR) << StringPrintf("%s; No data link for SAP (0x%x,0x%x)", __func__,
+                               dsap, ssap);
   }
 }
 
@@ -877,7 +880,7 @@ static void llcp_dlc_proc_dm_pdu(uint8_t dsap, uint8_t ssap, uint16_t length,
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 
   if (length != LLCP_PDU_DM_SIZE - LLCP_PDU_HEADER_SIZE) {
-    LOG(ERROR) << StringPrintf("%s - Received invalid DM PDU", __func__);
+    LOG(ERROR) << StringPrintf("%s; Received invalid DM PDU", __func__);
   } else {
     if (*p_data == LLCP_SAP_DM_REASON_RESP_DISC) {
       /* local device initiated disconnecting */
@@ -892,7 +895,7 @@ static void llcp_dlc_proc_dm_pdu(uint8_t dsap, uint8_t ssap, uint16_t length,
       llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_PEER_DISCONNECT_RESP,
                         p_data); /* passing reason */
     } else {
-      LOG(ERROR) << StringPrintf("%s - No data link for SAP (0x%x,0x%x)",
+      LOG(ERROR) << StringPrintf("%s; No data link for SAP (0x%x,0x%x)",
                                  __func__, dsap, ssap);
     }
   }
@@ -915,10 +918,6 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
   bool appended;
   NFC_HDR* p_last_buf;
 
-#ifdef ST21NFC_DTA
-  tLLCP_SAP_CBACK_DATA data;
-#endif
-
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(dsap, ssap);
@@ -933,7 +932,8 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
 
     if (i_pdu_length < LLCP_PDU_HEADER_SIZE + LLCP_SEQUENCE_SIZE) {
       android_errorWriteLog(0x534e4554, "116722267");
-      LOG(ERROR) << StringPrintf("Insufficient I PDU length %d", i_pdu_length);
+      LOG(ERROR) << StringPrintf("%s; Insufficient I PDU length %d", __func__,
+                                 i_pdu_length);
       if (p_msg) {
         GKI_freebuf(p_msg);
       }
@@ -944,7 +944,7 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
 
     if (info_len > p_dlcb->local_miu) {
       LOG(ERROR) << StringPrintf(
-          "%s - exceeding local MIU (%d bytes): got %d "
+          "%s; exceeding local MIU (%d bytes): got %d "
           "bytes SDU",
           __func__, p_dlcb->local_miu, info_len);
 
@@ -958,13 +958,13 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
     rcv_seq = LLCP_GET_NR(*p);
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - LLCP RX I PDU - N(S,R):(%d,%d) V(S,SA,R,RA):(%d,%d,%d,%d)",
+        "%s; LLCP RX I PDU - N(S,R):(%d,%d) V(S,SA,R,RA):(%d,%d,%d,%d)",
         __func__, send_seq, rcv_seq, p_dlcb->next_tx_seq, p_dlcb->rcvd_ack_seq,
         p_dlcb->next_rx_seq, p_dlcb->sent_ack_seq);
 
     /* if send sequence number, N(S) is not expected one, V(R) */
     if (p_dlcb->next_rx_seq != send_seq) {
-      LOG(ERROR) << StringPrintf("%s - Bad N(S) got:%d, expected:%d", __func__,
+      LOG(ERROR) << StringPrintf("%s; Bad N(S) got:%d, expected:%d", __func__,
                                  send_seq, p_dlcb->next_rx_seq);
 
       error_flags |= LLCP_FRMR_S_ERROR_FLAG;
@@ -972,7 +972,7 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
       /* if peer device sends more than our receiving window size */
       if ((uint8_t)(send_seq - p_dlcb->sent_ack_seq) % LLCP_SEQ_MODULO >=
           p_dlcb->local_rw) {
-        LOG(ERROR) << StringPrintf("%s - Bad N(S):%d >= V(RA):%d + RW(L):%d",
+        LOG(ERROR) << StringPrintf("%s; Bad N(S):%d >= V(RA):%d + RW(L):%d",
                                    __func__, send_seq, p_dlcb->sent_ack_seq,
                                    p_dlcb->local_rw);
 
@@ -987,7 +987,7 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
             LLCP_SEQ_MODULO) {
       error_flags |= LLCP_FRMR_R_ERROR_FLAG;
       LOG(ERROR) << StringPrintf(
-          "%s - Bad N(R):%d valid range [V(SA):%d, V(S):%d]", __func__, rcv_seq,
+          "%s; Bad N(R):%d valid range [V(SA):%d, V(S):%d]", __func__, rcv_seq,
           p_dlcb->rcvd_ack_seq, p_dlcb->next_tx_seq);
     }
 
@@ -1064,7 +1064,7 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
             p_msg->len = LLCP_PDU_AGF_LEN_SIZE + info_len;
             p_msg->layer_specific = 0;
           } else {
-            LOG(ERROR) << StringPrintf("%s - out of buffer", __func__);
+            LOG(ERROR) << StringPrintf("%s; out of buffer", __func__);
           }
         }
 
@@ -1080,33 +1080,6 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
 
       p_dlcb->num_rx_i_pdu++;
 
-#ifdef ST21NFC_DTA
-      // needed e.g. by upper layer for SNEP to get notification that last tx
-      // message (e.g. CONTINUE response) was acknowledged by the currently
-      // received I PDU (e.g. next fragment)
-      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "p_dlcb->i_xmit_q.count=0x%x, V(S,SA,R,RA):(%d,%d,%d,%d)",
-          p_dlcb->i_xmit_q.count, p_dlcb->next_tx_seq, p_dlcb->rcvd_ack_seq,
-          p_dlcb->next_rx_seq, p_dlcb->sent_ack_seq);
-
-      if ((p_dlcb->i_xmit_q.count == 0) &&
-          (p_dlcb->next_tx_seq == p_dlcb->rcvd_ack_seq)) {
-        /* check flag to notify upper layer */
-        if (p_dlcb->flags & LLCP_DATA_LINK_FLAG_NOTIFY_TX_DONE) {
-          DLOG_IF(INFO, nfc_debug_enabled)
-              << StringPrintf("LLCP_DATA_LINK_FLAG_NOTIFY_TX_DONE flag set");
-
-          p_dlcb->flags &= ~LLCP_DATA_LINK_FLAG_NOTIFY_TX_DONE;
-
-          data.tx_complete.event = LLCP_SAP_EVT_TX_COMPLETE;
-          data.tx_complete.local_sap = p_dlcb->local_sap;
-          data.tx_complete.remote_sap = p_dlcb->remote_sap;
-
-          (*p_dlcb->p_app_cb->p_app_cback)(&data);
-        }
-      }
-#endif
-
       if ((!p_dlcb->local_busy) && (p_dlcb->num_rx_i_pdu == 1)) {
         /* notify rx data is available so upper layer reads data until queue is
          * empty */
@@ -1116,7 +1089,7 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
       if ((!p_dlcb->is_rx_congested) &&
           (p_dlcb->num_rx_i_pdu >= p_dlcb->rx_congest_threshold)) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - congested num_rx_i_pdu=%d, "
+            "%s; congested num_rx_i_pdu=%d, "
             "rx_congest_threshold=%d",
             __func__, p_dlcb->num_rx_i_pdu, p_dlcb->rx_congest_threshold);
 
@@ -1126,8 +1099,8 @@ void llcp_dlc_proc_i_pdu(uint8_t dsap, uint8_t ssap, uint16_t i_pdu_length,
       }
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link for SAP (0x%x,0x%x)",
-                               __func__, dsap, ssap);
+    LOG(ERROR) << StringPrintf("%s; No data link for SAP (0x%x,0x%x)", __func__,
+                               dsap, ssap);
     llcp_util_send_dm(ssap, dsap, LLCP_SAP_DM_REASON_NO_ACTIVE_CONNECTION);
   }
 
@@ -1176,7 +1149,7 @@ static void llcp_dlc_proc_rr_rnr_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
             LLCP_SEQ_MODULO) {
       error_flags |= LLCP_FRMR_R_ERROR_FLAG;
       LOG(ERROR) << StringPrintf(
-          "%s - Bad N(R):%d valid range [V(SA):%d, "
+          "%s; Bad N(R):%d valid range [V(SA):%d, "
           "V(S):%d]",
           __func__, rcv_seq, p_dlcb->rcvd_ack_seq, p_dlcb->next_tx_seq);
     }
@@ -1188,7 +1161,7 @@ static void llcp_dlc_proc_rr_rnr_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
       p_dlcb->rcvd_ack_seq = rcv_seq;
 
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - LLCP RX - N(S,R):(NA,%d) V(S,SA,R,RA):(%d,%d,%d,%d)", __func__,
+          "%s; LLCP RX - N(S,R):(NA,%d) V(S,SA,R,RA):(%d,%d,%d,%d)", __func__,
           rcv_seq, p_dlcb->next_tx_seq, p_dlcb->rcvd_ack_seq,
           p_dlcb->next_rx_seq, p_dlcb->sent_ack_seq);
       old_remote_busy = p_dlcb->remote_busy;
@@ -1197,7 +1170,7 @@ static void llcp_dlc_proc_rr_rnr_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
         /* if upper layer hasn't get congestion started notification */
         if ((!old_remote_busy) && (!p_dlcb->is_tx_congested)) {
           LOG(WARNING) << StringPrintf(
-              "%s - Data link (SSAP:DSAP=0x%X:0x%X) "
+              "%s; Data link (SSAP:DSAP=0x%X:0x%X) "
               "congestion start: i_xmit_q.count=%d",
               __func__, p_dlcb->local_sap, p_dlcb->remote_sap,
               p_dlcb->i_xmit_q.count);
@@ -1216,7 +1189,7 @@ static void llcp_dlc_proc_rr_rnr_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
          * is not congested */
         if ((old_remote_busy) && (!p_dlcb->is_tx_congested)) {
           LOG(WARNING) << StringPrintf(
-              "%s - Data link (SSAP:DSAP=0x%X:0x%X) "
+              "%s; Data link (SSAP:DSAP=0x%X:0x%X) "
               "congestion end: i_xmit_q.count=%d",
               __func__, p_dlcb->local_sap, p_dlcb->remote_sap,
               p_dlcb->i_xmit_q.count);
@@ -1243,7 +1216,8 @@ static void llcp_dlc_proc_rr_rnr_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
       }
     }
   } else {
-    LOG(ERROR) << StringPrintf("No data link for SAP (0x%x,0x%x)", dsap, ssap);
+    LOG(ERROR) << StringPrintf("%s; No data link for SAP (0x%x,0x%x)", __func__,
+                               dsap, ssap);
   }
 }
 
@@ -1261,10 +1235,10 @@ void llcp_dlc_proc_rx_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - DSAP:0x%x, PTYPE:0x%x, SSAP:0x%x", __func__, dsap, ptype, ssap);
+      "%s; DSAP:0x%x, PTYPE:0x%x, SSAP:0x%x", __func__, dsap, ptype, ssap);
 
   if (dsap == LLCP_SAP_LM) {
-    LOG(ERROR) << StringPrintf("%s - Invalid SAP:0x%x for PTYPE:0x%x", __func__,
+    LOG(ERROR) << StringPrintf("%s; Invalid SAP:0x%x for PTYPE:0x%x", __func__,
                                dsap, ptype);
     return;
   }
@@ -1299,7 +1273,7 @@ void llcp_dlc_proc_rx_pdu(uint8_t dsap, uint8_t ptype, uint8_t ssap,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("%s - Unexpected PDU type (0x%x)", __func__,
+      LOG(ERROR) << StringPrintf("%s; Unexpected PDU type (0x%x)", __func__,
                                  ptype);
 
       p_dlcb = llcp_dlc_find_dlcb_by_sap(dsap, ssap);
@@ -1369,7 +1343,7 @@ bool llcp_dlc_is_rw_open(tLLCP_DLCB* p_dlcb) {
     return true;
   } else {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Flow Off, V(S):%d, V(SA):%d, RW(R):%d", __func__,
+        "%s; Flow Off, V(S):%d, V(SA):%d, RW(R):%d", __func__,
         p_dlcb->next_tx_seq, p_dlcb->rcvd_ack_seq, p_dlcb->remote_rw);
     return false;
   }
@@ -1395,6 +1369,12 @@ NFC_HDR* llcp_dlc_get_next_pdu(tLLCP_DLCB* p_dlcb) {
   if ((p_dlcb->i_xmit_q.count) && (!p_dlcb->remote_busy) &&
       (llcp_dlc_is_rw_open(p_dlcb))) {
     p_msg = (NFC_HDR*)GKI_dequeue(&p_dlcb->i_xmit_q);
+#ifdef ST21NFC
+    if (p_msg == nullptr) {
+      LOG(ERROR) << StringPrintf("%s; No buffer is queue", __func__);
+      return nullptr;
+    }
+#endif
     llcp_cb.total_tx_i_pdu--;
 
     if (p_msg->offset >= LLCP_MIN_OFFSET) {
@@ -1405,11 +1385,11 @@ NFC_HDR* llcp_dlc_get_next_pdu(tLLCP_DLCB* p_dlcb) {
       p_dlcb->next_tx_seq = (p_dlcb->next_tx_seq + 1) % LLCP_SEQ_MODULO;
 
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - LLCP TX - N(S,R):(%d,%d) V(S,SA,R,RA):(%d,%d,%d,%d)", __func__,
+          "%s; LLCP TX - N(S,R):(%d,%d) V(S,SA,R,RA):(%d,%d,%d,%d)", __func__,
           send_seq, p_dlcb->next_rx_seq, p_dlcb->next_tx_seq,
           p_dlcb->rcvd_ack_seq, p_dlcb->next_rx_seq, p_dlcb->sent_ack_seq);
     } else {
-      LOG(ERROR) << StringPrintf("%s - offset (%d) must be %d at least",
+      LOG(ERROR) << StringPrintf("%s; offset (%d) must be %d at least",
                                  __func__, p_msg->offset, LLCP_MIN_OFFSET);
       GKI_freebuf(p_msg);
       p_msg = nullptr;

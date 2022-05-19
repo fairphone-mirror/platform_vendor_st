@@ -134,12 +134,10 @@ void nfc_process_timer_evt(void) {
 #endif
 
       default:
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("nfc_process_timer_evt: timer:0x%p event (0x%04x)",
-                            p_tle, p_tle->event);
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "nfc_process_timer_evt: unhandled timer event (0x%04x)",
-            p_tle->event);
+            "%s; timer:0x%p event (0x%04x)", __func__, p_tle, p_tle->event);
+        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s; unhandled timer event (0x%04x)", __func__, p_tle->event);
     }
   }
 
@@ -292,8 +290,7 @@ void nfc_process_quick_timer_evt(void) {
 #endif
       default:
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "nfc_process_quick_timer_evt: unhandled timer event (0x%04x)",
-            p_tle->event);
+            "%s; unhandled timer event (0x%04x)", __func__, p_tle->event);
         break;
     }
   }
@@ -320,6 +317,13 @@ void nfc_task_shutdown_nfcc(void) {
   while ((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_ID)) != nullptr) {
     GKI_freebuf(p_msg);
   }
+
+#ifdef ST21NFC
+  /* Free any messages still in the mbox */
+  while ((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_SLOW_ID)) != nullptr) {
+    GKI_freebuf(p_msg);
+  }
+#endif
 
   nfc_gen_cleanup();
 
@@ -360,7 +364,8 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
   /* Initialize the nfc control block */
   memset(&nfc_cb, 0, sizeof(tNFC_CB));
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("NFC_TASK started.");
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; NFC_TASK started", __func__);
 
   /* main loop */
   while (true) {
@@ -371,21 +376,30 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
     /* Handle NFC_TASK_EVT_TRANSPORT_READY from NFC HAL */
     if (event & NFC_TASK_EVT_TRANSPORT_READY) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("NFC_TASK got NFC_TASK_EVT_TRANSPORT_READY.");
+          << StringPrintf("%s; NFC_TASK_EVT_TRANSPORT_READY", __func__);
 
       /* Reset the NFC controller. */
       nfc_set_state(NFC_STATE_CORE_INIT);
       nci_snd_core_reset(NCI_RESET_TYPE_RESET_CFG);
     }
 
+    /* Process all incoming NCI messages */
+#ifdef ST21NFC
+    if (event & (NFC_MBOX_EVT_MASK | NFC_MBOX_SLOW_EVT_MASK)) {
+      int halMsgCntLimit = 3;
+      while (((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_ID)) != nullptr) ||
+             ((halMsgCntLimit-- > 0) && ((p_msg = (NFC_HDR*)GKI_read_mbox(
+                                              NFC_MBOX_SLOW_ID)) != nullptr))) {
+#else
     if (event & NFC_MBOX_EVT_MASK) {
-      /* Process all incoming NCI messages */
       while ((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_ID)) != nullptr) {
+#endif
         free_buf = true;
 
         /* Determine the input message type. */
         switch (p_msg->event & NFC_EVT_MASK) {
           case BT_EVT_TO_NFC_NCI:
+
             free_buf = nfc_ncif_process_event(p_msg);
             break;
 
@@ -406,8 +420,9 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
             break;
 
           default:
-            DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                "nfc_task: unhandle mbox message, event=%04x", p_msg->event);
+            DLOG_IF(INFO, nfc_debug_enabled)
+                << StringPrintf("%s; unhandle mbox message, event=%04x",
+                                __func__, p_msg->event);
             break;
         }
 
@@ -438,7 +453,7 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
     }
   }
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("nfc_task terminated");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; terminated", __func__);
 
   GKI_exit_task(GKI_get_taskid());
   return 0;

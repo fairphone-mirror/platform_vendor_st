@@ -271,7 +271,7 @@ static jbyteArray nativeNfcTag_doRead(JNIEnv* e, jobject) {
       } else {
         status = NFA_RwReadNDef();
       }
-      sReadEvent.wait(3000);  // wait for NFA_READ_CPLT_EVT
+      sReadEvent.wait();  // wait for NFA_READ_CPLT_EVT
     }
     sIsReadingNdefMessage = false;
 
@@ -406,6 +406,12 @@ static jboolean nativeNfcTag_doWrite(JNIEnv* e, jobject, jbyteArray buf) {
         }
       } else {
         status = NFA_RwFormatTag();
+        if (status != NFA_STATUS_OK) {
+          LOG(ERROR) << StringPrintf("%s: can't format mifare classic tag",
+                                     __func__);
+          sem_destroy(&sFormatSem);
+          goto TheEnd;
+        }
       }
       sem_wait(&sFormatSem);
       sem_destroy(&sFormatSem);
@@ -558,11 +564,16 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetHandle) {
 
   if (sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3A ||
       sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3B) {
-    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s: switching to tech: %d need to switch rf intf to frame", __func__,
-        sCurrentConnectedTargetType);
-    retCode = switchRfInterface(NFA_INTERFACE_FRAME) ? NFA_STATUS_OK
-                                                     : NFA_STATUS_FAILED;
+    if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_MIFARE) {
+      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+          "%s: switching to tech: %d need to switch rf intf to frame", __func__,
+          sCurrentConnectedTargetType);
+      retCode = switchRfInterface(NFA_INTERFACE_FRAME) ? NFA_STATUS_OK
+                                                       : NFA_STATUS_FAILED;
+    }
+  } else if (sCurrentConnectedTargetType == TARGET_TYPE_MIFARE_CLASSIC) {
+    retCode = switchRfInterface(NFA_INTERFACE_MIFARE) ? NFA_STATUS_OK
+                                                      : NFA_STATUS_FAILED;
   } else {
     retCode = switchRfInterface(NFA_INTERFACE_ISO_DEP) ? NFA_STATUS_OK
                                                        : NFA_STATUS_FAILED;
@@ -801,7 +812,7 @@ jboolean nativeNfcTag_doDisconnect(JNIEnv*, jobject) {
   NfcTag::getInstance().resetAllTransceiveTimeouts();
 
   if (NfcTag::getInstance().getActivationState() != NfcTag::Active) {
-    LOG(ERROR) << StringPrintf("%s: tag already deactivated", __func__);
+    LOG(WARNING) << StringPrintf("%s: tag already deactivated", __func__);
     goto TheEnd;
   }
 
@@ -1358,7 +1369,7 @@ static jboolean nativeNfcTag_doPresenceCheck(JNIEnv*, jobject) {
     status =
         NFA_RwPresenceCheck(NfcTag::getInstance().getPresenceCheckAlgorithm());
     if (status == NFA_STATUS_OK) {
-      sPresenceCheckEvent.wait(3000);
+      sPresenceCheckEvent.wait();
       isPresent = sIsTagPresent ? JNI_TRUE : JNI_FALSE;
     }
   }

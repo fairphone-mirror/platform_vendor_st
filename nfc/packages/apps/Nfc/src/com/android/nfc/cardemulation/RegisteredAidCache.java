@@ -40,6 +40,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.nfc.cardemulation.CardEmulation;
 import android.util.Log;
+import android.util.proto.ProtoOutputStream;
+import com.android.nfc.NfcService;
 import com.google.android.collect.Maps;
 import com.st.android.nfc_extensions.StApduServiceInfo;
 import com.st.android.nfc_extensions.StConstants;
@@ -65,6 +67,22 @@ public class RegisteredAidCache {
 
     static final int AID_ROUTE_QUAL_SUBSET = 0x20;
     static final int AID_ROUTE_QUAL_PREFIX = 0x10;
+
+    static final int POWER_STATE_SWITCH_ON = 0x1;
+    static final int POWER_STATE_SWITCH_OFF = 0x2;
+    static final int POWER_STATE_BATTERY_OFF = 0x4;
+    static final int POWER_STATE_SCREEN_OFF_UNLOCKED = 0x8;
+    static final int POWER_STATE_SCREEN_ON_LOCKED = 0x10;
+    static final int POWER_STATE_SCREEN_OFF_LOCKED = 0x20;
+    static final int POWER_STATE_ALL =
+            POWER_STATE_SWITCH_ON
+                    | POWER_STATE_SWITCH_OFF
+                    | POWER_STATE_BATTERY_OFF
+                    | POWER_STATE_SCREEN_OFF_UNLOCKED
+                    | POWER_STATE_SCREEN_ON_LOCKED
+                    | POWER_STATE_SCREEN_OFF_LOCKED;
+    static final int POWER_STATE_ALL_NCI_VERSION_1_0 =
+            POWER_STATE_SWITCH_ON | POWER_STATE_SWITCH_OFF | POWER_STATE_BATTERY_OFF;
 
     // mAidServices maps AIDs to services that have registered them.
     // It's a TreeMap in order to be able to quickly select subsets
@@ -170,21 +188,18 @@ public class RegisteredAidCache {
         mSupportsPrefixes = mRoutingManager.supportsAidPrefixRouting();
         mSupportsSubset = mRoutingManager.supportsAidSubsetRouting();
         if (mSupportsPrefixes) {
-            if (DBG) Log.d(TAG, "Controller supports AID prefix routing");
+            if (DBG) Log.d(TAG, "constructor - Controller supports AID prefix routing");
         }
         if (mSupportsSubset) {
-            if (DBG) Log.d(TAG, "Controller supports AID subset routing");
+            if (DBG) Log.d(TAG, "constructor - Controller supports AID subset routing");
         }
     }
 
     public AidResolveInfo resolveAid(String aid) {
-
-        if (DBG) Log.d(TAG, "resolveAid()");
-
         synchronized (mLock) {
-            if (DBG2) Log.d(TAG, "resolveAid: resolving AID " + aid);
+            if (DBG2) Log.d(TAG, "AidResolveInfo() - resolving AID " + aid);
             if (aid.length() < 10) {
-                Log.e(TAG, "AID selected with fewer than 5 bytes.");
+                Log.e(TAG, "AidResolveInfo() - AID selected with fewer than 5 bytes.");
                 return EMPTY_RESOLVE_INFO;
             }
             AidResolveInfo resolveInfo = new AidResolveInfo();
@@ -198,7 +213,7 @@ public class RegisteredAidCache {
                 if (DBG)
                     Log.d(
                             TAG,
-                            "Finding AID registrations in range ["
+                            "AidResolveInfo() - Finding AID registrations in range ["
                                     + shortestAidMatch
                                     + " - "
                                     + longestAidMatch
@@ -223,7 +238,9 @@ public class RegisteredAidCache {
                             if (resolveInfo.defaultService != null) {
                                 // This shouldn't happen; for every prefix we have only one
                                 // default service.
-                                Log.e(TAG, "Different defaults for conflicting AIDs!");
+                                Log.e(
+                                        TAG,
+                                        "AidResolveInfo() - Different defaults for conflicting AIDs!");
                             }
                             resolveInfo.defaultService = entryResolveInfo.defaultService;
                             resolveInfo.category = entryResolveInfo.category;
@@ -238,7 +255,7 @@ public class RegisteredAidCache {
             } else {
                 resolveInfo = mAidCache.get(aid);
             }
-            if (DBG) Log.d(TAG, "Resolved to: " + resolveInfo);
+            if (DBG) Log.d(TAG, "AidResolveInfo() - Resolved to: " + resolveInfo);
             return resolveInfo;
         }
     }
@@ -252,9 +269,6 @@ public class RegisteredAidCache {
     }
 
     public boolean isDefaultServiceForAid(int userId, ComponentName service, String aid) {
-
-        if (DBG) Log.d(TAG, "isDefaultServiceForAid()");
-
         AidResolveInfo resolveInfo = resolveAid(aid);
         if (resolveInfo == null
                 || resolveInfo.services == null
@@ -284,7 +298,7 @@ public class RegisteredAidCache {
     AidResolveInfo resolveAidConflictLocked(
             Collection<ServiceAidInfo> conflictingServices, boolean makeSingleServiceDefault) {
         if (conflictingServices == null || conflictingServices.size() == 0) {
-            Log.e(TAG, "resolveAidConflictLocked(): No services passed in.");
+            Log.e(TAG, "resolveAidConflictLocked() - No services passed in.");
             return null;
         }
         AidResolveInfo resolveInfo = new AidResolveInfo();
@@ -343,12 +357,13 @@ public class RegisteredAidCache {
             resolveInfo.defaultService = matchedPayment;
         } else {
             if (resolveInfo.services.size() == 1 && makeSingleServiceDefault) {
-                if (DBG)
-                    Log.d(
-                            TAG,
-                            "resolveAidConflictLocked() - DECISION: making single handling service "
-                                    + resolveInfo.services.get(0).getComponent()
-                                    + " default.");
+                // if (DBG)
+                //     Log.d(
+                //             TAG,
+                //             "resolveAidConflictLocked() - DECISION: making single handling
+                // service "
+                //                     + resolveInfo.services.get(0).getComponent()
+                //                     + " default.");
                 resolveInfo.defaultService = resolveInfo.services.get(0);
             } else {
                 // Nothing to do, all services already in list
@@ -367,9 +382,6 @@ public class RegisteredAidCache {
     }
 
     DefaultServiceInfo findDefaultServices(ArrayList<ServiceAidInfo> serviceAidInfos) {
-
-        if (DBG) Log.d(TAG, "findDefaultServices()");
-
         DefaultServiceInfo defaultServiceInfo = new DefaultServiceInfo();
 
         for (ServiceAidInfo serviceAidInfo : serviceAidInfos) {
@@ -380,6 +392,24 @@ public class RegisteredAidCache {
             } else if (serviceAidInfo.service.getComponent().equals(mPreferredPaymentService)
                     && serviceClaimsPaymentAid) {
                 defaultServiceInfo.paymentDefault = serviceAidInfo;
+            }
+        }
+        if (DBG) {
+            if (defaultServiceInfo.paymentDefault != null) {
+                Log.d(
+                        TAG,
+                        "findDefaultServices() - paymentDefault: "
+                                + defaultServiceInfo.paymentDefault.toString());
+            } else {
+                Log.d(TAG, "findDefaultServices() - paymentDefault: none");
+            }
+            if (defaultServiceInfo.foregroundDefault != null) {
+                Log.d(
+                        TAG,
+                        "findDefaultServices() - foregroundDefault: "
+                                + defaultServiceInfo.foregroundDefault.toString());
+            } else {
+                Log.d(TAG, "findDefaultServices() - foregroundDefault: none");
             }
         }
         return defaultServiceInfo;
@@ -403,7 +433,7 @@ public class RegisteredAidCache {
             if (DBG)
                 Log.d(
                         TAG,
-                        "Prefix AID service "
+                        "resolvePrefixAidConflictLocked() - Prefix AID service "
                                 + aidDefaultInfo.foregroundDefault.service.getComponent()
                                 + " has foreground"
                                 + " preference, ignoring conflicting AIDs.");
@@ -431,7 +461,7 @@ public class RegisteredAidCache {
                 if (DBG)
                     Log.d(
                             TAG,
-                            "One of the conflicting AID registrations is foreground "
+                            "resolvePrefixAidConflictLocked() - One of the conflicting AID registrations is foreground "
                                     + "preferred, ignoring prefix.");
                 return EMPTY_RESOLVE_INFO;
             } else {
@@ -439,7 +469,7 @@ public class RegisteredAidCache {
                 if (DBG)
                     Log.d(
                             TAG,
-                            "Prefix AID service "
+                            "resolvePrefixAidConflictLocked() - Prefix AID service "
                                     + aidDefaultInfo.paymentDefault.service.getComponent()
                                     + " is payment"
                                     + " default, ignoring conflicting AIDs.");
@@ -465,7 +495,7 @@ public class RegisteredAidCache {
                 if (DBG)
                     Log.d(
                             TAG,
-                            "One of the conflicting AID registrations is either payment "
+                            "resolvePrefixAidConflictLocked() - One of the conflicting AID registrations is either payment "
                                     + "default or foreground preferred, ignoring prefix.");
                 return EMPTY_RESOLVE_INFO;
             } else {
@@ -492,7 +522,6 @@ public class RegisteredAidCache {
     }
 
     void generateServiceMapLocked(List<StApduServiceInfo> services) {
-
         if (DBG) Log.d(TAG, "generateServiceMapLocked() - nb services: " + services.size());
 
         // Easiest is to just build the entire tree again
@@ -672,11 +701,16 @@ public class RegisteredAidCache {
 
     AidConflicts findConflictsForPrefixLocked(String prefixAid) {
         AidConflicts prefixConflicts = new AidConflicts();
-
-        if (DBG) Log.d(TAG, "findConflictsForPrefixLocked()");
         String plainAid = prefixAid.substring(0, prefixAid.length() - 1); // Cut off "*"
         String lastAidWithPrefix = String.format("%-32s", plainAid).replace(' ', 'F');
-        if (DBG) Log.d(TAG, "Finding AIDs in range [" + plainAid + " - " + lastAidWithPrefix + "]");
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "findConflictsForPrefixLocked() - Finding AIDs in range ["
+                            + plainAid
+                            + " - "
+                            + lastAidWithPrefix
+                            + "]");
         prefixConflicts.conflictMap = mAidServices.subMap(plainAid, true, lastAidWithPrefix, true);
         for (Map.Entry<String, ArrayList<ServiceAidInfo>> entry :
                 prefixConflicts.conflictMap.entrySet()) {
@@ -684,7 +718,7 @@ public class RegisteredAidCache {
                 if (DBG2)
                     Log.d(
                             TAG,
-                            "AID "
+                            "findConflictsForPrefixLocked() - AID "
                                     + entry.getKey()
                                     + " conflicts with prefix; "
                                     + " adding handling services for conflict resolution.");
@@ -702,7 +736,14 @@ public class RegisteredAidCache {
         // Cut off "@"
         String plainSubsetAid = subsetAid.substring(0, subsetAid.length() - 1);
         String firstAid = subsetAid.substring(0, 10);
-        if (DBG) Log.d(TAG, "Finding AIDs in range [" + firstAid + " - " + lastPlainAid + "]");
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "findConflictsForSubsetAidLocked() - Finding AIDs in range ["
+                            + firstAid
+                            + " - "
+                            + lastPlainAid
+                            + "]");
         subsetConflicts.conflictMap = new TreeMap();
         for (Map.Entry<String, ArrayList<ServiceAidInfo>> entry : mAidServices.entrySet()) {
             String aid = entry.getKey();
@@ -717,7 +758,7 @@ public class RegisteredAidCache {
                 if (DBG2)
                     Log.d(
                             TAG,
-                            "AID "
+                            "findConflictsForSubsetAidLocked() - AID "
                                     + entry.getKey()
                                     + " conflicts with subset AID; "
                                     + " adding handling services for conflict resolution.");
@@ -788,7 +829,7 @@ public class RegisteredAidCache {
                                 if (DBG2)
                                     Log.d(
                                             TAG,
-                                            "AID "
+                                            "generateAidCacheLocked() - AID "
                                                     + aid
                                                     + " shared with prefix; "
                                                     + "adding subset .");
@@ -806,7 +847,7 @@ public class RegisteredAidCache {
                             if (DBG2)
                                 Log.d(
                                         TAG,
-                                        "AID "
+                                        "generateAidCacheLocked() - AID "
                                                 + entry.getKey()
                                                 + " shared with prefix; "
                                                 + " adding all handling services.");
@@ -856,12 +897,16 @@ public class RegisteredAidCache {
             String aidToResolve = reversedQueue.peek();
             if (isPrefix(aidToResolve)) {
                 String matchingSubset = aidToResolve.substring(0, aidToResolve.length() - 1) + "#";
-                if (DBG) Log.d(TAG, "matching subset" + matchingSubset);
+                if (DBG) Log.d(TAG, "generateAidCacheLocked() - matching subset" + matchingSubset);
                 if (reversedQueue.contains(matchingSubset))
                     aidToResolve = aidToResolve.substring(0, aidToResolve.length() - 1) + "#";
             }
             if (isSubset(aidToResolve)) {
-                if (DBG) Log.d(TAG, "subset resolving aidToResolve  " + aidToResolve);
+                if (DBG)
+                    Log.d(
+                            TAG,
+                            "generateAidCacheLocked() - subset resolving aidToResolve  "
+                                    + aidToResolve);
                 final ArrayList<ServiceAidInfo> subsetServices =
                         new ArrayList<ServiceAidInfo>(mAidServices.get(aidToResolve));
 
@@ -882,7 +927,7 @@ public class RegisteredAidCache {
                         if (DBG2)
                             Log.d(
                                     TAG,
-                                    "AID default "
+                                    "generateAidCacheLocked() - AID default "
                                             + resolveInfo.prefixInfo.prefixAid
                                             + " prefix AID shared with dsubset root; "
                                             + " adding prefix aid");
@@ -904,7 +949,7 @@ public class RegisteredAidCache {
                             if (DBG2)
                                 Log.d(
                                         TAG,
-                                        "AID "
+                                        "generateAidCacheLocked() - AID "
                                                 + entry.getKey()
                                                 + " shared with subset root; "
                                                 + " adding all handling services.");
@@ -930,7 +975,7 @@ public class RegisteredAidCache {
                         if (DBG2)
                             Log.d(
                                     TAG,
-                                    "AID "
+                                    "generateAidCacheLocked() - AID "
                                             + resolveInfo.prefixInfo.prefixAid
                                             + " prefix AID shared with subset root; "
                                             + " adding prefix aid");
@@ -962,12 +1007,46 @@ public class RegisteredAidCache {
         updateRoutingLocked(false);
     }
 
-    void updateRoutingLocked(boolean force) {
+    private int computeAidPowerState(
+            boolean isOnHost, boolean requiresScreenOn, boolean requiresUnlock) {
+        int power = POWER_STATE_ALL;
+        if (NfcService.getInstance().getNciVersion() < NfcService.getInstance().NCI_VERSION_2_0) {
+            power = POWER_STATE_ALL_NCI_VERSION_1_0;
+        }
 
-        if (DBG) Log.d(TAG, "updateRoutingLocked() - " + mAidCache.size() + " to route");
+        if (isOnHost) {
+            power &= ~(POWER_STATE_SWITCH_OFF | POWER_STATE_BATTERY_OFF);
+        } else {
+            if (requiresUnlock) {
+                power &= ~POWER_STATE_SCREEN_ON_LOCKED;
+            }
+        }
+
+        if (requiresScreenOn) {
+            power &=
+                    ~(POWER_STATE_SWITCH_OFF
+                            | POWER_STATE_BATTERY_OFF
+                            | POWER_STATE_SCREEN_OFF_UNLOCKED
+                            | POWER_STATE_SCREEN_OFF_LOCKED);
+        }
+        if (requiresUnlock) {
+            power &=
+                    ~(POWER_STATE_SWITCH_OFF
+                            | POWER_STATE_BATTERY_OFF
+                            | POWER_STATE_SCREEN_OFF_LOCKED);
+        }
+
+        return power;
+    }
+
+    void updateRoutingLocked(boolean force) {
+        if (DBG) Log.d(TAG, "updateRoutingLocked() - " + mAidCache.size() + " AIDs to route");
 
         if (!mNfcEnabled) {
-            if (DBG) Log.d(TAG, "Not updating routing table because NFC is off.");
+            if (DBG)
+                Log.d(
+                        TAG,
+                        "updateRoutingLocked() - Not updating routing table because NFC is off.");
             return;
         }
         final HashMap<String, AidRoutingManager.AidEntry> routingEntries = Maps.newHashMap();
@@ -997,6 +1076,12 @@ public class RegisteredAidCache {
                 if (!aidType.isOnHost) {
                     aidType.offHostSE = resolveInfo.defaultService.getOffHostSecureElement();
                 }
+
+                boolean requiresUnlock = resolveInfo.defaultService.requiresUnlock();
+                boolean requiresScreenOn = resolveInfo.defaultService.requiresScreenOn();
+                aidType.power =
+                        computeAidPowerState(aidType.isOnHost, requiresScreenOn, requiresUnlock);
+
                 routingEntries.put(aid, aidType);
             } else if (resolveInfo.services.size() == 1) {
                 // Only one service, but not the default, must route to host
@@ -1009,12 +1094,20 @@ public class RegisteredAidCache {
                         aidType.offHostSE = resolveInfo.services.get(0).getOffHostSecureElement();
                     }
                 }
+
+                boolean requiresUnlock = resolveInfo.services.get(0).requiresUnlock();
+                boolean requiresScreenOn = resolveInfo.services.get(0).requiresScreenOn();
+                aidType.power =
+                        computeAidPowerState(aidType.isOnHost, requiresScreenOn, requiresUnlock);
+
                 routingEntries.put(aid, aidType);
             } else if (resolveInfo.services.size() > 1) {
                 // Multiple services if all the services are routing to same
                 // offhost then the service should be routed to off host.
                 boolean onHost = false;
                 String offHostSE = null;
+                boolean requiresUnlock = false;
+                boolean requiresScreenOn = true;
                 for (StApduServiceInfo service : resolveInfo.services) {
                     // In case there is at least one service which routes to host
                     // Route it to host for user to select which service to use
@@ -1022,17 +1115,36 @@ public class RegisteredAidCache {
                     if (!onHost) {
                         if (offHostSE == null) {
                             offHostSE = service.getOffHostSecureElement();
+                            requiresUnlock = service.requiresUnlock();
+                            requiresScreenOn = service.requiresScreenOn();
                         } else if (!offHostSE.equals(service.getOffHostSecureElement())) {
                             // There are registerations to different SEs, route this
                             // to host and have user choose a service for this AID
                             offHostSE = null;
                             onHost = true;
+                            requiresUnlock = false;
+                            requiresScreenOn = true;
+                            break;
+                        } else if (requiresUnlock != service.requiresUnlock()
+                                || requiresScreenOn != service.requiresScreenOn()) {
+                            // There are registrations to the same SE with differernt supported
+                            // power states, route this to host and have user choose a service
+                            // for this AID
+                            offHostSE = null;
+                            onHost = true;
+                            requiresUnlock = false;
+                            requiresScreenOn = true;
                             break;
                         }
                     }
                 }
                 aidType.isOnHost = onHost;
                 aidType.offHostSE = onHost ? null : offHostSE;
+                requiresUnlock = onHost ? false : requiresUnlock;
+                requiresScreenOn = onHost ? true : requiresScreenOn;
+
+                aidType.power = computeAidPowerState(onHost, requiresScreenOn, requiresUnlock);
+
                 routingEntries.put(aid, aidType);
             }
         }
@@ -1047,7 +1159,10 @@ public class RegisteredAidCache {
                 generateServiceMapLocked(services);
                 generateAidCacheLocked();
             } else {
-                if (DBG) Log.d(TAG, "Ignoring update because it's not for the current user.");
+                if (DBG)
+                    Log.d(
+                            TAG,
+                            "onServicesUpdated() - Ignoring update because it's not for the current user.");
             }
         }
     }
@@ -1074,7 +1189,6 @@ public class RegisteredAidCache {
     }
 
     public void onPreferredForegroundServiceChanged(ComponentName service) {
-
         if (service != null) {
             if (DBG)
                 Log.d(
@@ -1108,7 +1222,6 @@ public class RegisteredAidCache {
     }
 
     public void onNfcDisabled() {
-
         if (DBG) Log.d(TAG, "onNfcDisabled()");
 
         synchronized (mLock) {
@@ -1118,7 +1231,6 @@ public class RegisteredAidCache {
     }
 
     public void onNfcEnabled() {
-
         if (DBG) Log.d(TAG, "onNfcEnabled()");
 
         synchronized (mLock) {
@@ -1178,5 +1290,45 @@ public class RegisteredAidCache {
         pw.println("");
         mRoutingManager.dump(fd, pw, args);
         pw.println("");
+    }
+
+    /**
+     * Dump debugging information as a RegisteredAidCacheProto
+     *
+     * <p>Note: See proto definition in frameworks/base/core/proto/android/nfc/card_emulation.proto
+     * When writing a nested message, must call {@link ProtoOutputStream#start(long)} before and
+     * {@link ProtoOutputStream#end(long)} after. Never reuse a proto field number. When removing a
+     * field, mark it as reserved.
+     */
+    void dumpDebug(ProtoOutputStream proto) {
+        for (Map.Entry<String, AidResolveInfo> entry : mAidCache.entrySet()) {
+            long token = proto.start(RegisteredAidCacheProto.AID_CACHE_ENTRIES);
+            proto.write(RegisteredAidCacheProto.AidCacheEntry.KEY, entry.getKey());
+            proto.write(RegisteredAidCacheProto.AidCacheEntry.CATEGORY, entry.getValue().category);
+            StApduServiceInfo defaultServiceInfo = entry.getValue().defaultService;
+            ComponentName defaultComponent =
+                    defaultServiceInfo != null ? defaultServiceInfo.getComponent() : null;
+            if (defaultComponent != null) {
+                defaultComponent.dumpDebug(
+                        proto, RegisteredAidCacheProto.AidCacheEntry.DEFAULT_COMPONENT);
+            }
+            for (StApduServiceInfo serviceInfo : entry.getValue().services) {
+                long sToken = proto.start(RegisteredAidCacheProto.AidCacheEntry.SERVICES);
+                serviceInfo.dumpDebug(proto);
+                proto.end(sToken);
+            }
+            proto.end(token);
+        }
+        if (mPreferredForegroundService != null) {
+            mPreferredForegroundService.dumpDebug(
+                    proto, RegisteredAidCacheProto.PREFERRED_FOREGROUND_SERVICE);
+        }
+        if (mPreferredPaymentService != null) {
+            mPreferredPaymentService.dumpDebug(
+                    proto, RegisteredAidCacheProto.PREFERRED_PAYMENT_SERVICE);
+        }
+        long token = proto.start(RegisteredAidCacheProto.ROUTING_MANAGER);
+        mRoutingManager.dumpDebug(proto);
+        proto.end(token);
     }
 }

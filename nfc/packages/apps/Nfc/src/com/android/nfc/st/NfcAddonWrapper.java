@@ -46,6 +46,9 @@ public class NfcAddonWrapper implements ISeController.Callback {
         mSecureElementSelector =
                 new SecureElementSelector(
                         mContext, mNativeNfcManager, mStExtensions, NfcService.getInstance(), this);
+        if (NfcService.getInstance().HAS_ST_CHARGING_CAP) {
+            NfcCharging.createSingleton(context, mNativeNfcManager, mStExtensions);
+        }
     }
 
     public static void createSingleton(

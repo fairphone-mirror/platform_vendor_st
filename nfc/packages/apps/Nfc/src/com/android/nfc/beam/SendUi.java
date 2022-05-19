@@ -36,6 +36,7 @@ import android.graphics.Matrix;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.SurfaceTexture;
+import android.hardware.display.DisplayManager;
 import android.os.AsyncTask;
 import android.os.Binder;
 import android.util.DisplayMetrics;
@@ -49,7 +50,6 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.SearchEvent;
 import android.view.Surface;
-import android.view.SurfaceControl;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -206,13 +206,26 @@ public class SendUi
 
         mDisplayMetrics = new DisplayMetrics();
         mDisplayMatrix = new Matrix();
-        mWindowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+
+        final DisplayManager dm = context.getSystemService(DisplayManager.class);
+        final Display primaryDisplay = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        final Context windowContext =
+                context.createDisplayContext(primaryDisplay)
+                        .createWindowContext(
+                                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+
+        // mWindowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        mWindowManager = (WindowManager) windowContext.getSystemService(Context.WINDOW_SERVICE);
+
         mStatusBarManager = (StatusBarManager) context.getSystemService(Context.STATUS_BAR_SERVICE);
 
         mDisplay = mWindowManager.getDefaultDisplay();
 
+        // mLayoutInflater =
+        //         (LayoutInflater) context.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         mLayoutInflater =
-                (LayoutInflater) context.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
+                (LayoutInflater) windowContext.getSystemService(Context.LAYOUT_INFLATER_SERVICE);
+
         mScreenshotLayout = mLayoutInflater.inflate(R.layout.screenshot, null);
 
         mScreenshotView = (ImageView) mScreenshotLayout.findViewById(R.id.screenshot);
@@ -237,7 +250,7 @@ public class SendUi
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         0,
                         0,
-                        WindowManager.LayoutParams.TYPE_SYSTEM_ALERT,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                         WindowManager.LayoutParams.FLAG_FULLSCREEN
                                 | hwAccelerationFlags
                                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -312,7 +325,8 @@ public class SendUi
         // Create a Window with a Decor view; creating a window allows us to get callbacks
         // on key events (which require a decor view to be dispatched).
         mContext.setTheme(android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        Window window = new PhoneWindow(mContext);
+        // Window window = new PhoneWindow(mContext);
+        Window window = new PhoneWindow(windowContext);
         window.setCallback(this);
         window.requestFeature(Window.FEATURE_NO_TITLE);
         mDecor = window.getDecorView();
@@ -596,9 +610,15 @@ public class SendUi
 
     /** Returns a screenshot of the current display contents. */
     Bitmap createScreenshot() {
-        boolean hasNavBar =
-                mContext.getResources()
-                        .getBoolean(com.android.internal.R.bool.config_showNavigationBar);
+
+        // Temporary patch for Android 12.. Start
+
+        //       boolean hasNavBar =
+        //               mContext.getResources()
+        //                      .getBoolean(com.android.internal.R.bool.config_showNavigationBar);
+        boolean hasNavBar = true;
+
+        // ..End
         final int statusBarHeight =
                 mContext.getResources()
                         .getDimensionPixelSize(com.android.internal.R.dimen.status_bar_height);
@@ -663,7 +683,9 @@ public class SendUi
         int height = crop.height();
         // Take the screenshot. SurfaceControl will generate a hardware bitmap in the correct
         // orientation and size.
-        Bitmap bitmap = SurfaceControl.screenshot(crop, width, height, rot);
+        // Bitmap bitmap = SurfaceControl.screenshot(crop, width, height, rot);
+        // Temporary fix for Android 12
+        Bitmap bitmap = null;
         // Bail if we couldn't take the screenshot
         if (bitmap == null) {
             return null;

@@ -8,6 +8,7 @@ cc_library_shared {
         "-Werror",
         "-DST21NFC",
         "-DST21NFC_DTA",
+        "-DDCHECK_ALWAYS_ON"
     ] ,
 
     srcs: ["*.cpp"],
@@ -22,11 +23,28 @@ cc_library_shared {
         "libchrome",
         "libbase",
         "libdl",
-        "libnfc_st_dta_jni",
     ],
 
     static_libs: [	"libxml2",
-    				"libnfc_jni"],
+    				"libstnfc_jni"],
+
+    export_include_dirs: ["."],
+
+    export_shared_lib_headers:
+    [
+      "libstnfc-nci",
+    ],
+
+    export_static_lib_headers:
+    [
+      "libstnfc_jni",
+    ],
+
+    sanitize: {
+        integer_overflow: true,
+        misc_undefined: ["bounds"],
+        scs: true,
+    },
 
     proprietary: false,
     owner: "st",

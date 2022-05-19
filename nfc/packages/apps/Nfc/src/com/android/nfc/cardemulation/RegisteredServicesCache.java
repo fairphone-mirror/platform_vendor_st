@@ -53,6 +53,7 @@ import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
 import android.util.Xml;
+import android.util.proto.ProtoOutputStream;
 import com.android.internal.util.FastXmlSerializer;
 import com.android.nfc.NfcService;
 import com.google.android.collect.Maps;
@@ -134,11 +135,10 @@ public class RegisteredServicesCache {
     };
 
     private UserServices findOrCreateUserLocked(int userId) {
-
-        if (DBG) Log.d(TAG, "findOrCreateUserLocked()");
-
         UserServices services = mUserServices.get(userId);
         if (services == null) {
+            if (DBG) Log.d(TAG, "findOrCreateUserLocked() - No services found yet, creating");
+
             services = new UserServices();
             mUserServices.put(userId, services);
         }
@@ -146,7 +146,6 @@ public class RegisteredServicesCache {
     }
 
     public RegisteredServicesCache(Context context, Callback callback) {
-
         if (DBG) Log.d(TAG, "constructor");
 
         mContext = context;
@@ -185,7 +184,7 @@ public class RegisteredServicesCache {
                                 if (DBG)
                                     Log.d(
                                             TAG,
-                                            "Ignoring package intent due to package being replaced.");
+                                            "onReceive() - Ignoring package intent due to package being replaced.");
                             }
                         }
                     }
@@ -214,7 +213,6 @@ public class RegisteredServicesCache {
     }
 
     void initialize() {
-
         if (DBG) Log.d(TAG, "initialize()");
 
         synchronized (mLock) {
@@ -232,8 +230,6 @@ public class RegisteredServicesCache {
     boolean containsStServiceLocked(
             ArrayList<StApduServiceInfo> services, ComponentName serviceName) {
 
-        if (DBG) Log.d(TAG, "containsStServiceLocked()");
-
         for (StApduServiceInfo service : services) {
             if (service.getComponent().equals(serviceName)) return true;
         }
@@ -241,16 +237,10 @@ public class RegisteredServicesCache {
     }
 
     public boolean hasService(int userId, ComponentName service) {
-
-        if (DBG) Log.d(TAG, "hasService()");
-
         return getStService(userId, service) != null;
     }
 
     public StApduServiceInfo getStService(int userId, ComponentName service) {
-
-        if (DBG) Log.d(TAG, "getStService()");
-
         synchronized (mLock) {
             UserServices userServices = findOrCreateUserLocked(userId);
             return userServices.services.get(service);
@@ -258,19 +248,19 @@ public class RegisteredServicesCache {
     }
 
     public List<StApduServiceInfo> getStServices(int userId) {
-
-        if (DBG) Log.d(TAG, "getStServices()");
-
         final ArrayList<StApduServiceInfo> services = new ArrayList<StApduServiceInfo>();
         synchronized (mLock) {
             UserServices userServices = findOrCreateUserLocked(userId);
+
+            if (DBG)
+                Log.d(TAG, "getStServices() - Nb services found: " + userServices.services.size());
+
             services.addAll(userServices.services.values());
         }
         return services;
     }
 
     public List<StApduServiceInfo> getStServicesForCategory(int userId, String category) {
-
         final ArrayList<StApduServiceInfo> services = new ArrayList<StApduServiceInfo>();
         synchronized (mLock) {
             UserServices userServices = findOrCreateUserLocked(userId);
@@ -287,16 +277,13 @@ public class RegisteredServicesCache {
     }
 
     ArrayList<StApduServiceInfo> getInstalledStServices(int userId) {
-
-        if (DBG) Log.d(TAG, "getInstalledServices()");
-
         PackageManager pm;
         try {
             pm =
                     mContext.createPackageContextAsUser("android", 0, new UserHandle(userId))
                             .getPackageManager();
         } catch (NameNotFoundException e) {
-            Log.e(TAG, "Could not create user package context");
+            Log.e(TAG, "getInstalledStServices() - Could not create user package context");
             return null;
         }
 
@@ -378,7 +365,6 @@ public class RegisteredServicesCache {
     }
 
     public void invalidateCache(int userId) {
-
         if (DBG) Log.d(TAG, "invalidateCache()");
 
         final ArrayList<StApduServiceInfo> validServices = getInstalledStServices(userId);
@@ -468,11 +454,6 @@ public class RegisteredServicesCache {
             /* Update service states */
             /** *************************** */
             updateServiceStateFromFile(userId);
-            Log.d(
-                    TAG,
-                    "invalidateCache() - 1 "
-                            + Thread.currentThread().getStackTrace()[2].getMethodName()
-                            + ": WriteServiceStateToFile");
             writeServiceStateToFile(userId);
         }
 
@@ -481,9 +462,6 @@ public class RegisteredServicesCache {
     }
 
     private void readDynamicSettingsLocked() {
-
-        if (DBG) Log.d(TAG, "readDynamicSettingsLocked()");
-
         FileInputStream fis = null;
         try {
             if (!mDynamicSettingsFile.getBaseFile().exists()) {
@@ -552,6 +530,11 @@ public class RegisteredServicesCache {
                                 }
                                 dynSettings.offHostSE = currentOffHostSE;
                                 UserServices services = findOrCreateUserLocked(userId);
+                                if (DBG)
+                                    Log.d(
+                                            TAG,
+                                            "readDynamicSettingsLocked() - Found componentName: "
+                                                    + currentComponent.flattenToString());
                                 services.dynamicSettings.put(currentComponent, dynSettings);
                             }
                             currentUid = -1;
@@ -581,7 +564,6 @@ public class RegisteredServicesCache {
     }
 
     private boolean writeDynamicSettingsLocked() {
-
         if (DBG) Log.d(TAG, "writeDynamicSettingsLocked()");
 
         FileOutputStream fos = null;
@@ -727,13 +709,10 @@ public class RegisteredServicesCache {
     }
 
     private void updateServiceStateFromFile(int currUserId) {
-
-        if (DBG) Log.d(TAG, "updateServiceStateFromFile()");
-
         FileInputStream fis = null;
         try {
             if (!mServiceStateFile.getBaseFile().exists()) {
-                Log.d(TAG, "updateServiceStateFromFile()() - mServiceStateFile does not exist");
+                Log.d(TAG, "updateServiceStateFromFile() - mServiceStateFile does not exist");
                 return;
             }
             fis = mServiceStateFile.openRead();
@@ -766,8 +745,8 @@ public class RegisteredServicesCache {
                     eventType = parser.next();
                 }
                 tagName = parser.getName();
-                Log.d(TAG, "Next Tag=" + tagName);
             }
+
             if ("services".equals(tagName)) {
                 while (eventType != XmlPullParser.END_DOCUMENT) {
                     tagName = parser.getName();
@@ -832,6 +811,11 @@ public class RegisteredServicesCache {
                         if ("service".equals(tagName)) {
                             final int userId = UserHandle.getUserId(currUid);
 
+                            Log.d(
+                                    TAG,
+                                    "updateServiceStateFromFile() - component: "
+                                            + currComponent.flattenToString());
+
                             UserServices serviceCache = findOrCreateUserLocked(userId);
                             StApduServiceInfo serviceInfo =
                                     serviceCache.services.get(currComponent);
@@ -866,8 +850,6 @@ public class RegisteredServicesCache {
 
     private boolean writeServiceStateToFile(int currUserId) {
         FileOutputStream fos = null;
-
-        if (DBG) Log.d(TAG, "writeServiceStateToFile()");
 
         if (currUserId != ActivityManager.getCurrentUser()) {
             return false;
@@ -935,7 +917,6 @@ public class RegisteredServicesCache {
     }
 
     public int updateServiceState(int userId, int uid, Map<String, Boolean> serviceState) {
-
         if (DBG) Log.d(TAG, "updateServiceState()");
 
         boolean success = false;
@@ -970,7 +951,6 @@ public class RegisteredServicesCache {
 
     public boolean registerAidGroupForService(
             int userId, int uid, ComponentName componentName, StAidGroup stAidGroup) {
-
         if (DBG)
             Log.d(
                     TAG,
@@ -1056,8 +1036,10 @@ public class RegisteredServicesCache {
 
     public StAidGroup getAidGroupForService(
             int userId, int uid, ComponentName componentName, String category) {
-
-        if (DBG) Log.d(TAG, "getAidGroupForService()");
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "getAidGroupForService() - componentName: " + componentName.flattenToString());
 
         StApduServiceInfo serviceInfo = getStService(userId, componentName);
         if (serviceInfo != null) {
@@ -1074,7 +1056,6 @@ public class RegisteredServicesCache {
 
     public boolean removeAidGroupForService(
             int userId, int uid, ComponentName componentName, String category) {
-
         if (DBG) Log.d(TAG, "removeAidGroupForService()");
 
         boolean success = false;
@@ -1141,10 +1122,9 @@ public class RegisteredServicesCache {
     }
 
     public void updateStatusOfServices(boolean commitStatus) {
-
         if (DBG) Log.d(TAG, "updateStatusOfServices() - commitStatus: " + commitStatus);
 
-        final UserServices userServices = mUserServices.get(ActivityManager.getCurrentUser());
+        final UserServices userServices = findOrCreateUserLocked(ActivityManager.getCurrentUser());
 
         if (userServices.services.size() > 0) {
             /* update for AID based services */
@@ -1155,14 +1135,26 @@ public class RegisteredServicesCache {
                 serviceInfo.updateServiceCommitStatus(CardEmulation.CATEGORY_OTHER, commitStatus);
             }
 
-            Log.d(
-                    TAG,
-                    "updateStatusOfServices() - 3 "
-                            + Thread.currentThread().getStackTrace()[2].getMethodName()
-                            + ": WriteServiceStateToFile");
             writeServiceStateToFile(ActivityManager.getCurrentUser());
         } else {
             if (DBG) Log.d(TAG, "updateStatusOfServices() - No registered services");
+        }
+    }
+
+    /**
+     * Dump debugging information as a RegisteredServicesCacheProto
+     *
+     * <p>Note: See proto definition in frameworks/base/core/proto/android/nfc/card_emulation.proto
+     * When writing a nested message, must call {@link ProtoOutputStream#start(long)} before and
+     * {@link ProtoOutputStream#end(long)} after. Never reuse a proto field number. When removing a
+     * field, mark it as reserved.
+     */
+    void dumpDebug(ProtoOutputStream proto) {
+        UserServices userServices = findOrCreateUserLocked(ActivityManager.getCurrentUser());
+        for (StApduServiceInfo service : userServices.services.values()) {
+            long token = proto.start(RegisteredServicesCacheProto.APDU_SERVICE_INFOS);
+            service.dumpDebug(proto);
+            proto.end(token);
         }
     }
 }

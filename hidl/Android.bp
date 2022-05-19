@@ -15,7 +15,8 @@
 cc_library_static {
 name:
   "nfc_nci.st21nfc.static", defaults : ["hidl_defaults"],
-                                       proprietary : true,
+                                       vendor : true,
+                                       owner: "st",
 
                                                      cflags :
       [

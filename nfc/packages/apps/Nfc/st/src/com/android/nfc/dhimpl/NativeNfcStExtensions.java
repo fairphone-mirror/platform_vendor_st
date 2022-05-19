@@ -43,12 +43,10 @@ public class NativeNfcStExtensions {
 
     public native boolean isUiccConnected();
 
-    /* NCI 2.0 - Begin */
     public native boolean iseSEConnected();
 
     public native boolean isSEConnected(int HostID);
 
-    /* NCI 2.0 - End */
     public native byte[] getFirmwareVersion();
 
     public native byte[] getCRCConfiguration();
@@ -73,12 +71,10 @@ public class NativeNfcStExtensions {
 
     public native int getDefaultOffHostRoute();
 
-    /* NCI 2.0 - Begin */
     public native boolean getProprietaryConfigSettings(int SubSetID, int byteNb, int bitNb);
 
     public native void setProprietaryConfigSettings(
             int SubSetID, int byteNb, int bitNb, boolean status);
-    /* NCI 2.0 - End */
 
     public native int getPipesList(int host_id, byte[] list);
 
@@ -100,19 +96,23 @@ public class NativeNfcStExtensions {
 
     public native void disconnectGate(int pipe_id);
 
-    /* NCI 2.0 - Begin */
     public native void setNciConfig(int param_id, byte[] param, int length);
 
     public native byte[] getNciConfig(int param_id);
 
     public native int getAvailableHciHostList(byte[] nfceeId, byte[] conInfo);
 
-    public native void sendPropSetConfig(int subSetId, int configId, byte[] param, int length);
+    public native void sendPropSetConfig(int configSubSetId, int paramId, byte[] param, int length);
 
-    public native byte[] sendPropGetConfig(int subSetId, int configId);
+    public native byte[] sendPropGetConfig(int configSubSetId, int paramId);
 
-    public native byte[] sendPropTestCmd(int subCode, byte[] paramTx, int lengthTx);
+    public native byte[] sendPropTestCmd(int OID, int subCode, byte[] paramTx, int lengthTx);
 
     public native byte[] getCustomerData();
-    /* NCI 2.0 - End */
+
+    public native boolean rawRfAuth(boolean enable);
+
+    public native boolean rawRfMode(boolean enable);
+
+    public native byte[] rawJniSeq(int i, byte[] ba);
 }

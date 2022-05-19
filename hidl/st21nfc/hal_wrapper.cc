@@ -17,6 +17,7 @@
  *
  ******************************************************************************/
 #define LOG_TAG "NfcNciHalWrapper"
+#include <assert.h>
 #include <cutils/properties.h>
 #include <errno.h>
 #include <hardware/nfc.h>
@@ -24,12 +25,14 @@
 #include <unistd.h>
 #include "android_logmsg.h"
 #include "hal_fd.h"
+#include "hal_auth.h"
 #include "halcore.h"
 
 extern void HalCoreCallback(void* context, uint32_t event, const void* d,
                             size_t length);
 extern bool I2cOpenLayer(void* dev, HAL_CALLBACK callb, HALHANDLE* pHandle);
 extern void I2cCloseLayer();
+extern void I2cRecovery();
 extern int i2cNfccMayUseEse(int use);
 
 typedef struct {
@@ -48,6 +51,7 @@ nfc_stack_data_callback_t* mHalWrapperDataCallback = NULL;
 hal_wrapper_state_e mHalWrapperState = HAL_WRAPPER_STATE_CLOSED;
 int mHalWrapperStateConfigSubstate = HAL_WRAPPER_CONFSUBSTATE_DONE;
 int mHalWrapperStateConfigInDtaMode = 0;
+bool mHalWrapperStateConfigChanged = false;
 HALHANDLE mHalHandle = NULL;
 
 uint8_t mClfMode;
@@ -65,6 +69,7 @@ static const uint8_t ApduGetAtr[] = {0x2F, 0x04, 0x05, 0x80,
 static const uint8_t nciHeaderPropSetConfig[9] = {0x2F, 0x02, 0x98, 0x04, 0x00,
                                                   0x14, 0x01, 0x00, 0x92};
 static uint8_t nciPropEnableFwDbgTraces[256];
+static uint8_t nciPropEnableFwDbgTracesLen = 0;
 static uint8_t nciPropGetFwDbgTracesConfig[] = {0x2F, 0x02, 0x05, 0x03,
                                                 0x00, 0x14, 0x01, 0x00};
 bool mReadFwConfigDone = false;
@@ -76,6 +81,9 @@ bool mFieldNtfConfigured = false;
 bool mTimerStarted = false;
 bool forceRecover = false;
 bool mFwLogsUnblocked = false;
+bool isTimeout = false;
+int recoveryCount = 0;
+int const recoveryMax = 3;
 
 void wait_ready() {
   pthread_mutex_lock(&mutex);
@@ -100,7 +108,7 @@ void hal_wrapper_nfceeModeSetSent(uint8_t id, uint8_t mode) {
   mNfceeModeSetPendingMode = mode;
   if (mode == 0x01) {
     if (i2cNfccMayUseEse(1) != 0) {
-      STLOG_HAL_E("NFC-NCI HAL: %s  i2cNfccMayUseEse(1) failed", __func__);
+      STLOG_HAL_W("NFC-NCI HAL: %s  i2cNfccMayUseEse(1) failed", __func__);
     }
   }
 }
@@ -145,12 +153,39 @@ bool hal_wrapper_open(st21nfc_dev_t* dev, nfc_stack_callback_t* p_cback,
 
   mHalHandle = *pHandle;
 
+  STLOG_HAL_V("%s Start Timer", __func__);
+  HalSendDownstreamTimer(mHalHandle, 10000);
+
   return 1;
 }
 
 int hal_wrapper_close(int call_cb, int nfc_mode) {
   STLOG_HAL_V("%s - Sending PROP_NFC_MODE_SET_CMD(%d)", __func__, nfc_mode);
+  unsigned long num = 0;
   uint8_t propNfcModeSetCmdQb[] = {0x2f, 0x02, 0x02, 0x02, (uint8_t)nfc_mode};
+  uint8_t propNfcFetchLogs[] = {0x2f, 0x02, 0x01, 0x21};
+
+  if (mHalWrapperState == HAL_WRAPPER_STATE_OPEN) {
+    // for the case of two calls to StNfc_hal_open very fast
+    // there is a possible collision between the sending of these
+    // commands and the reception of the CORE_RESET_NTF
+    STLOG_HAL_V("%s was HAL_WRAPPER_STATE_OPEN, wait a bit", __func__);
+    usleep(50000);
+  }
+
+  if ((nfc_mode == 0x02) &&
+      GetNumValue(NAME_STNFC_FW_DEBUG_ENABLED, &num, sizeof(num)) &&
+      (num & 0x02)) {
+    mHalWrapperState = HAL_WRAPPER_STATE_CLOSING_FETCH_LOGS;
+
+    if (!HalSendDownstream(mHalHandle, propNfcFetchLogs,
+                           sizeof(propNfcFetchLogs))) {
+      STLOG_HAL_E("NFC-NCI HAL: %s  HalSendDownstreamTimer failed", __func__);
+      return -1;
+    }
+    // Let the CLF fetch if needed
+    usleep(50000);
+  }
 
   mHalWrapperState = HAL_WRAPPER_STATE_CLOSING;
   mFwLogsUnblocked = false;
@@ -158,18 +193,20 @@ int hal_wrapper_close(int call_cb, int nfc_mode) {
   // If NFC is being disabled, no need for the eSE anymore from NFCC
   if (nfc_mode == 0x00) {
     if (i2cNfccMayUseEse(0) != 0) {
-      STLOG_HAL_E("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed", __func__);
+      STLOG_HAL_W("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed", __func__);
     }
   }
 
   // Send PROP_NFC_MODE_SET_CMD
-  if (!HalSendDownstreamTimer(mHalHandle, propNfcModeSetCmdQb,
-                              sizeof(propNfcModeSetCmdQb), 40)) {
-    STLOG_HAL_E("NFC-NCI HAL: %s  HalSendDownstreamTimer failed", __func__);
-    return -1;
+  if (nfc_mode != 0x01) {
+    if (!HalSendDownstreamTimer(mHalHandle, propNfcModeSetCmdQb,
+                                sizeof(propNfcModeSetCmdQb), 40)) {
+      STLOG_HAL_E("NFC-NCI HAL: %s  HalSendDownstreamTimer failed", __func__);
+      return -1;
+    }
+    // Let the CLF receive and process this
+    usleep(50000);
   }
-  // Let the CLF receive and process this
-  usleep(50000);
 
   I2cCloseLayer();
   if (call_cb) mHalWrapperCallback(HAL_NFC_CLOSE_CPLT_EVT, HAL_NFC_STATUS_OK);
@@ -235,7 +272,7 @@ int hal_wrapper_send_config(int skip) {
 }
 
 void hal_wrapper_factoryReset() {
-  mfactoryReset = true;
+  // mfactoryReset = true;
   STLOG_HAL_V("%s - mfactoryReset = %d", __func__, mfactoryReset);
 }
 
@@ -245,23 +282,28 @@ void hal_wrapper_update_complete() {
   mHalWrapperCallback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_OK);
 }
 
+uint8_t* setcmd = NULL;
+uint8_t setcmdLen = 0;
+uint8_t propNfcReadTestConfig[] = {0x2F, 0x02, 0x05, 0x03,
+                                   0x00, 0x11, 0x01, 0x00};
+uint8_t propNfcReadNfccConfig[] = {0x2F, 0x02, 0x05, 0x03,
+                                   0x00, 0x01, 0x01, 0x00};
+uint8_t propNfcReadHwConfig[] = {0x2F, 0x02, 0x05, 0x03,
+                                 0x00, 0x02, 0x01, 0x00};
+uint8_t propNfcReadInteropConfig[] = {0x2F, 0x02, 0x05, 0x03,
+                                      0x00, 0x08, 0x01, 0x00};
 extern FWInfo* mFWInfo;
 #define IS_ST21NFCD() (mFWInfo != NULL && mFWInfo->chipHwVersion == HW_NFCD)
 #define IS_ST54J() (mFWInfo != NULL && mFWInfo->chipHwVersion == HW_ST54J)
 void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
   uint8_t propNfcModeSetCmdOn[] = {0x2f, 0x02, 0x02, 0x02, 0x01};
-  uint8_t propNfcReadTestConfig[] = {0x2F, 0x02, 0x05, 0x03,
-                                     0x00, 0x11, 0x01, 0x00};
+  uint8_t propNfcFetchLogs[] = {0x2f, 0x02, 0x01, 0x21};
   uint8_t propNfcWriteTestConfigHdr[] = {0x2F, 0x02, 0x00 /* len + 6 */,
                                          0x04, 0x00, 0x11,
                                          0x01, 0x00 /* + len + payload */};
-  uint8_t propNfcReadNfccConfig[] = {0x2F, 0x02, 0x05, 0x03,
-                                     0x00, 0x01, 0x01, 0x00};
   uint8_t propNfcWriteNfccConfigHdr[] = {0x2F, 0x02, 0x00 /* len + 6 */,
                                          0x04, 0x00, 0x01,
                                          0x01, 0x00 /* + len + payload */};
-  uint8_t propNfcReadInteropConfig[] = {0x2F, 0x02, 0x05, 0x03,
-                                        0x00, 0x08, 0x01, 0x00};
   uint8_t propNfcWriteInteropConfigHdr[] = {0x2F, 0x02, 0x00 /* len + 6 */,
                                             0x04, 0x00, 0x08,
                                             0x01, 0x00 /* + len + payload */};
@@ -269,7 +311,7 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
   uint8_t coreInitCmd[] = {0x20, 0x01, 0x02, 0x00, 0x00};
   uint8_t coreResetCmd[] = {0x20, 0x00, 0x01, 0x01};
   unsigned long num = 0;
-  STLOG_HAL_V("%s - mHalWrapperState = %d", __func__, mHalWrapperState);
+  int modifyNdefNfcee = 0;
 
   if ((mFwLogsUnblocked == false) && (p_data[0] == 0x6f) &&
       (p_data[1] == 0x02)) {
@@ -299,6 +341,7 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
           STLOG_HAL_V("%s - CLF in ROUTER mode", __func__);
         }
         mRetryFwDwl--;
+        resetHandlerState();
         if ((mRetryFwDwl == 0) && (mFwUpdateTask != FU_NOTHING_TO_DO)) {
           STLOG_HAL_V(
               "%s - Reached maximum nb of retries, FW update failed, exiting",
@@ -320,7 +363,6 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
             case FU_ERROR:
               STLOG_HAL_E("%s - FW update error, exiting", __func__);
               mHalWrapperCallback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_FAILED);
-              I2cCloseLayer();
               break;
 
             case FU_UPDATE_LOADER:
@@ -341,6 +383,20 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                 STLOG_HAL_E("%s - SendDownstream failed", __func__);
               }
               mHalWrapperState = HAL_WRAPPER_STATE_UPDATE;
+              break;
+
+            case FU_AUTH:
+              if ((mClfMode == FT_CLF_MODE_ROUTER) && (p_data[31] == 0xEF) &&
+                  (p_data[32] == 0xAC)) {
+                mHalWrapperStateConfigInDtaMode = 1;
+              }
+              STLOG_HAL_V("%s - Send CORE_INIT_CMD", __func__);
+              if (!HalSendDownstreamTimer(mHalHandle, coreInitCmd,
+                                          sizeof(coreInitCmd),
+                                          FW_TIMER_DURATION)) {
+                STLOG_HAL_E("%s - SendDownstream failed", __func__);
+              }
+              mHalWrapperState = HAL_WRAPPER_STATE_AUTH;
               break;
 
             case FU_UPDATE_PARAMS:
@@ -364,7 +420,6 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                 STLOG_HAL_E("%s - CLF is not in router mode, error", __func__);
                 mHalWrapperCallback(HAL_NFC_OPEN_CPLT_EVT,
                                     HAL_NFC_STATUS_FAILED);
-                I2cCloseLayer();
               }
               break;
           }
@@ -379,19 +434,40 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
       // CORE_INIT_RSP
       if ((p_data[0] == 0x40) && (p_data[1] == 0x01)) {
       } else if ((p_data[0] == 0x60) && (p_data[1] == 0x06)) {
-        STLOG_HAL_V("%s - Sending PROP_GET_CONFIG(TEST_CONFIG)", __func__);
-        if (!HalSendDownstreamTimer(mHalHandle, propNfcReadTestConfig,
-                                    sizeof(propNfcReadTestConfig), 100)) {
-          STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+        if (GetNumValue(NAME_STNFC_FW_DEBUG_ENABLED, &num, sizeof(num)) &&
+            (num & 0x02)) {
+          STLOG_HAL_V("%s - Sending FETCH_LOGS", __func__);
+          if (!HalSendDownstreamTimer(mHalHandle, propNfcFetchLogs,
+                                      sizeof(propNfcFetchLogs), 100)) {
+            STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+          }
+          mHalWrapperState = HAL_WRAPPER_STATE_FETCH_LOGS;
+        } else {
+          STLOG_HAL_V("%s - Sending PROP_GET_CONFIG(TEST_CONFIG)", __func__);
+          if (!HalSendDownstreamTimer(mHalHandle, propNfcReadTestConfig,
+                                      sizeof(propNfcReadTestConfig), 100)) {
+            STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+          }
+          mHalWrapperState = HAL_WRAPPER_STATE_CONFIG;
+          mHalWrapperStateConfigSubstate =
+              HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_READING;
         }
-        mHalWrapperState = HAL_WRAPPER_STATE_CONFIG;
-        mHalWrapperStateConfigSubstate =
-            HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_READING;
       } else {
         mHalWrapperDataCallback(data_len, p_data);
       }
       break;
-    case HAL_WRAPPER_STATE_CONFIG:  // 3
+    case HAL_WRAPPER_STATE_FETCH_LOGS:  // 3
+      STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_FETCH_LOGS",
+                  __func__);
+      if (p_data[0] == 0x4f) {
+        // Wait 100ms before continue to have time to retrieve all the ntfs
+        HalSendDownstreamTimer(mHalHandle, 100);
+      } else {
+        mHalWrapperDataCallback(data_len, p_data);
+      }
+      break;
+    case HAL_WRAPPER_STATE_CONFIG:  // 4
+      STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_CONFIG", __func__);
       if ((p_data[0] == 0x4f) && (p_data[1] == 0x02)) {
         // Response received
         if (p_data[3] != 0x00) {
@@ -413,6 +489,18 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               case HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_READING:  // TEST_CONFIG
                                                                   // was read
               {
+                // check TEST_CONFIG value is normal.
+                if ((p_data[7 + 9] == 0x00) && (p_data[7 + 10] == 0x00)) {
+                  // This is abnormal! If we have this value we will kill I2C
+                  // comms.
+                  STLOG_HAL_E("NFC-NCI HAL: %s  got invalid value !", __func__);
+                  assert(0);
+                  mHalWrapperStateConfigSubstate =
+                      HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_WRITING;  // avance
+                  loop = 1;
+                  break;
+                }
+
 // reponse format: 4F022D00010029 + TEST_CONFIG ==> byte 0 of TEST_CONFIG is
 // p_data[7]
 #define CHECK_CONFIG_BIT_val(bytenr, bitnr) (p_data[7 + bytenr] & (1 << bitnr))
@@ -426,8 +514,9 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                           0x00))  // CR8  (need to be clear)
                 ) {
                   // We need to update it.
-                  uint8_t* setcmd = (uint8_t*)malloc(
-                      sizeof(propNfcWriteTestConfigHdr) + 1 + p_data[6]);
+                  setcmdLen = sizeof(propNfcWriteTestConfigHdr) + 1 + p_data[6];
+                  setcmd = (uint8_t*)malloc(setcmdLen);
+
                   if (!setcmd) {
                     STLOG_HAL_E("NFC-NCI HAL: %s  malloc error", __func__);
                     mHalWrapperStateConfigSubstate =
@@ -445,18 +534,17 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                     setcmd[sizeof(propNfcWriteTestConfigHdr) + 1 + 11] |= 0x10;
                     setcmd[sizeof(propNfcWriteTestConfigHdr) + 1 + 11] &= ~0x02;
 
+                    mHalWrapperStateConfigChanged = true;
+
                     STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(TEST_CONFIG)",
                                 __func__);
-                    if (!HalSendDownstreamTimer(
-                            mHalHandle, setcmd,
-                            sizeof(propNfcWriteTestConfigHdr) + 1 + p_data[6],
-                            50)) {
+                    if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen,
+                                                50)) {
                       STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed",
                                   __func__);
                     }
                     mHalWrapperStateConfigSubstate =
                         HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_WRITING;
-                    free(setcmd);
                   }
                 } else {
                   mHalWrapperStateConfigSubstate =
@@ -468,6 +556,27 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               case HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_WRITING:  // TEST_CONFIG
                                                                   // was set
               {
+                STLOG_HAL_D("%s - Sending PROP_GET_CONFIG(HW_CONFIG)",
+                            __func__);
+                if (!HalSendDownstreamTimer(mHalHandle, propNfcReadHwConfig,
+                                            sizeof(propNfcReadHwConfig), 50)) {
+                  STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed",
+                              __func__);
+                }
+                mHalWrapperStateConfigSubstate =
+                    HAL_WRAPPER_CONFSUBSTATE_HW_CONFIG_READING;
+              } break;
+
+              case HAL_WRAPPER_CONFSUBSTATE_HW_CONFIG_READING:  // HW_CONFIG
+                                                                // was set
+              {
+                if (IS_ST54J()) {
+                  if (CHECK_CONFIG_BIT_val(20, 0) == 0x01) {
+                    STLOG_HAL_D("%s - CLF version : ST54K", __func__);
+                  } else {
+                    STLOG_HAL_D("%s - CLF version : ST54J", __func__);
+                  }
+                }
                 STLOG_HAL_D("%s - Sending PROP_GET_CONFIG(NFCC_CONFIG)",
                             __func__);
                 if (!HalSendDownstreamTimer(mHalHandle, propNfcReadNfccConfig,
@@ -486,11 +595,23 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                 // reponse format: 4F022D00010005 + NFCC_CONFIG ==> byte 0 of
                 // NFCC_CONFIG is p_data[7]
                 // below bit is same between ST21NFCD and ST54J
-                if (CHECK_CONFIG_BIT_val(1, 4) == 0x10)  // NDEF EE is enabled
+                num = 0;  // default: NDEF-NFCEE disabled.
+                (void)GetNumValue(NAME_NDEF_NFCEE_ENABLE, &num, sizeof(num));
+                if ((num == 0) && (CHECK_CONFIG_BIT_val(1, 4) == 0x10)) {
+                  // If bit enabled and config disable
+                  // disable
+                  modifyNdefNfcee = 2;
+                } else if ((num == 1) && (CHECK_CONFIG_BIT_val(1, 4) == 0x00)) {
+                  // If bit disabled and config enable
+                  // enable
+                  modifyNdefNfcee = 1;
+                }
+
+                if (modifyNdefNfcee != 0)  // Change needed
                 {
                   // We need to update it.
-                  uint8_t* setcmd = (uint8_t*)malloc(
-                      sizeof(propNfcWriteNfccConfigHdr) + 1 + p_data[6]);
+                  setcmdLen = sizeof(propNfcWriteNfccConfigHdr) + 1 + p_data[6];
+                  setcmd = (uint8_t*)realloc(setcmd, setcmdLen);
                   if (!setcmd) {
                     STLOG_HAL_E("NFC-NCI HAL: %s  malloc error", __func__);
                     mHalWrapperStateConfigSubstate =
@@ -505,20 +626,26 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                            p_data + 7, p_data[6]);
 
                     // flip the bits we need.
-                    setcmd[sizeof(propNfcWriteNfccConfigHdr) + 1 + 1] &= ~0x10;
+                    if (modifyNdefNfcee == 1) {
+                      // enable
+                      setcmd[sizeof(propNfcWriteNfccConfigHdr) + 1 + 1] |= 0x10;
+                    } else {
+                      // disable
+                      setcmd[sizeof(propNfcWriteNfccConfigHdr) + 1 + 1] &=
+                          ~0x10;
+                    }
+
+                    mHalWrapperStateConfigChanged = true;
 
                     STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(NFCC_CONFIG)",
                                 __func__);
-                    if (!HalSendDownstreamTimer(
-                            mHalHandle, setcmd,
-                            sizeof(propNfcWriteNfccConfigHdr) + 1 + p_data[6],
-                            50)) {
+                    if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen,
+                                                50)) {
                       STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed",
                                   __func__);
                     }
                     mHalWrapperStateConfigSubstate =
                         HAL_WRAPPER_CONFSUBSTATE_NFCC_CONFIG_WRITING;
-                    free(setcmd);
                   }
                 } else {
                   mHalWrapperStateConfigSubstate =
@@ -548,7 +675,11 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                 if (GetNumValue(NAME_STNFC_FW_DEBUG_ENABLED, &num,
                                 sizeof(num))) {
                   if (((num != 0) && (p_data[7] == 0)) ||
-                      ((num == 0) && (p_data[7] != 0))) {
+                      ((num == 0) && (p_data[7] != 0)) ||
+                      ((num & 0x02) && (p_data[13] == 0)) ||
+                      (((num & 0x02) == 0) && (p_data[13] == 0x01)) ||
+                      ((num & 0x04) && (p_data[28] == 0)) ||
+                      (((num & 0x04) == 0) && (p_data[28] == 0x01))) {
                     // we need to change the config.
                     // logging_config length: p_data[6]
                     memcpy(nciPropEnableFwDbgTraces, nciHeaderPropSetConfig,
@@ -558,11 +689,22 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                     memcpy(&nciPropEnableFwDbgTraces[9], &p_data[7], p_data[6]);
                     // change the enable / disable byte
                     nciPropEnableFwDbgTraces[9] = ((num == 0) ? 0x00 : 0x01);
+                    // bit 2 in NAME_STNFC_FW_DEBUG_ENABLED: controls byte 6
+                    nciPropEnableFwDbgTraces[15] =
+                        (((num & 0x2) == 0) ? 0x00 : 0x01);
+                    // bit 3 in NAME_STNFC_FW_DEBUG_ENABLED: controls bytes 21
+                    // and 58
+                    nciPropEnableFwDbgTraces[30] =
+                        nciPropEnableFwDbgTraces[67] =
+                            (((num & 0x4) == 0) ? 0x00 : 0x01);
+
+                    nciPropEnableFwDbgTracesLen = p_data[6] + 9;
+                    mHalWrapperStateConfigChanged = true;
                     STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(LOGGING_CONFIG)",
                                 __func__);
-                    if (!HalSendDownstreamTimer(mHalHandle,
-                                                nciPropEnableFwDbgTraces,
-                                                p_data[6] + 9, 50)) {
+                    if (!HalSendDownstreamTimer(
+                            mHalHandle, nciPropEnableFwDbgTraces,
+                            nciPropEnableFwDbgTracesLen, 50)) {
                       STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed",
                                   __func__);
                     }
@@ -613,8 +755,10 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                          0x00)))  // FW 1.7 RNAK dyn params not activated
                 {
                   // We need to update it.
-                  uint8_t* setcmd = (uint8_t*)malloc(
-                      sizeof(propNfcWriteInteropConfigHdr) + 1 + p_data[6]);
+                  setcmdLen =
+                      sizeof(propNfcWriteInteropConfigHdr) + 1 + p_data[6];
+                  setcmd = (uint8_t*)realloc(setcmd, setcmdLen);
+
                   if (!setcmd) {
                     STLOG_HAL_E("NFC-NCI HAL: %s  malloc error", __func__);
                     mHalWrapperStateConfigSubstate =
@@ -645,19 +789,16 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                           0xC2;
                     }
 
+                    mHalWrapperStateConfigChanged = true;
                     STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(IOT_CONFIG)",
                                 __func__);
-                    if (!HalSendDownstreamTimer(
-                            mHalHandle, setcmd,
-                            sizeof(propNfcWriteInteropConfigHdr) + 1 +
-                                p_data[6],
-                            50)) {
+                    if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen,
+                                                50)) {
                       STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed",
                                   __func__);
                     }
                     mHalWrapperStateConfigSubstate =
                         HAL_WRAPPER_CONFSUBSTATE_IOT_CONFIG_WRITING;
-                    free(setcmd);
                   }
                 } else {
                   mHalWrapperStateConfigSubstate =
@@ -669,6 +810,9 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               case HAL_WRAPPER_CONFSUBSTATE_IOT_CONFIG_WRITING:  // IOT
                                                                  // was set
               {
+                free(setcmd);
+                setcmd = NULL;
+                setcmdLen = 0;
                 mHalWrapperStateConfigSubstate = HAL_WRAPPER_CONFSUBSTATE_DONE;
               } break;
 
@@ -705,9 +849,21 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
         // DO nothing: wait for core_reset_ntf or timer timeout
       }
       // CORE_RESET_NTF
-      else if ((p_data[0] == 0x60) && (p_data[1] == 0x00)) {
+      else if ((p_data[0] == 0x60) && (p_data[1] == 0x00) && (!isTimeout)) {
         // Stop timer
         HalSendDownstreamStopTimer(mHalHandle);
+        if (forceRecover == true) {
+          forceRecover = false;
+          mHalWrapperDataCallback(data_len, p_data);
+          break;
+        }
+
+        if (mHalWrapperStateConfigChanged) {
+          mHalWrapperStateConfigChanged = false;
+          STLOG_HAL_D("%s - Config was updated, reset the chip", __func__);
+          I2cResetPulse();
+          break;
+        }
 
         // Send CORE_INIT_CMD
         STLOG_HAL_V("%s - Sending CORE_INIT_CMD", __func__);
@@ -723,6 +879,9 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
           STLOG_HAL_D("%s - 1 credit lent", __func__);
           p_data[13] = 0x01;
           mHciCreditLent = true;
+        }
+        if (isTimeout) {
+          isTimeout = false;
         }
 
         mHalWrapperState = HAL_WRAPPER_STATE_READY;
@@ -797,7 +956,7 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
         } else if ((p_data[0] == 0x6f) && (p_data[1] == 0x05)) {
           // start timer
           mTimerStarted = true;
-          HalSendDownstreamTimer(mHalHandle, 1000);
+          HalSendDownstreamTimer(mHalHandle, 5000);
           mIsActiveRW = true;
         } else if ((p_data[0] == 0x6f) && (p_data[1] == 0x06)) {
           // stop timer
@@ -834,7 +993,7 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
             if (mNfceeModeSetPendingMode == 0x01) {
               // activation failed
               if (i2cNfccMayUseEse(0) != 0) {
-                STLOG_HAL_E("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
+                STLOG_HAL_W("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
                             __func__);
               }
             }
@@ -845,14 +1004,14 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
             if ((mNfceeModeSetPendingMode == 0x01) && (p_data[3] != 0x00)) {
               // activation failed
               if (i2cNfccMayUseEse(0) != 0) {
-                STLOG_HAL_E("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
+                STLOG_HAL_W("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
                             __func__);
               }
             } else if ((mNfceeModeSetPendingMode == 0x00) &&
                        (p_data[3] == 0x00)) {
               // deactivation successful
               if (i2cNfccMayUseEse(0) != 0) {
-                STLOG_HAL_E("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
+                STLOG_HAL_W("NFC-NCI HAL: %s  i2cNfccMayUseEse(0) failed",
                             __func__);
               }
             }
@@ -867,10 +1026,20 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
       }
       break;
 
+    case HAL_WRAPPER_STATE_CLOSING_FETCH_LOGS:
+      STLOG_HAL_V(
+          "%s - mHalWrapperState = HAL_WRAPPER_STATE_CLOSING_FETCH_LOGS",
+          __func__);
+      if (p_data[0] == 0x4f) {
+        HalSendDownstreamStopTimer(mHalHandle);
+      }
+      break;
+
     case HAL_WRAPPER_STATE_CLOSING:
       STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_CLOSING",
                   __func__);
       if ((p_data[0] == 0x4f) && (p_data[1] == 0x02)) {
+        HalSendDownstreamStopTimer(mHalHandle);
         hal_fd_close();
         // intercept this expected message, don t forward.
         mHalWrapperState = HAL_WRAPPER_STATE_CLOSED;
@@ -894,7 +1063,16 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
       STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_UPDATE", __func__);
       UpdateHandler(mHalHandle, data_len, p_data);
       break;
-    case HAL_WRAPPER_STATE_APPLY_CUSTOM_PARAM:  // 8
+    case HAL_WRAPPER_STATE_AUTH:  // 8
+      STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_AUTH", __func__);
+      HalSendDownstreamStopTimer(mHalHandle);
+      AuthHandler(mHalHandle, data_len, p_data, &mHalWrapperState);
+      if (mHalWrapperState == HAL_WRAPPER_STATE_OPEN_CPLT) {
+        AuthCheckUnload();
+        mHalWrapperCallback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_OK);
+      }
+      break;
+    case HAL_WRAPPER_STATE_APPLY_CUSTOM_PARAM:  // 9
       STLOG_HAL_V(
           "%s - mHalWrapperState = HAL_WRAPPER_STATE_APPLY_CUSTOM_PARAM",
           __func__);
@@ -903,17 +1081,123 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
   }
 }
 
-static void halWrapperCallback(uint8_t event, uint8_t event_status) {
+static void halWrapperCallback(uint8_t event,
+                               __attribute__((unused)) uint8_t event_status) {
   uint8_t coreInitCmd[] = {0x20, 0x01, 0x02, 0x00, 0x00};
-  uint8_t propNfcModeSetCmdOn[] = {0x2f, 0x02, 0x02, 0x02, 0x01};
 
   switch (mHalWrapperState) {
+    case HAL_WRAPPER_STATE_FETCH_LOGS:  // 3
+      if (event == HAL_WRAPPER_TIMEOUT_EVT) {
+        HalSendDownstreamStopTimer(mHalHandle);
+        STLOG_HAL_V("%s - Sending PROP_GET_CONFIG(TEST_CONFIG)", __func__);
+        if (!HalSendDownstreamTimer(mHalHandle, propNfcReadTestConfig,
+                                    sizeof(propNfcReadTestConfig), 100)) {
+          STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+        }
+        mHalWrapperState = HAL_WRAPPER_STATE_CONFIG;
+        mHalWrapperStateConfigSubstate =
+            HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_READING;
+        return;
+      }
+      break;
+
+    case HAL_WRAPPER_STATE_CONFIG:
+      if (event == HAL_WRAPPER_TIMEOUT_EVT) {
+        HalSendDownstreamStopTimer(mHalHandle);
+
+        switch (mHalWrapperStateConfigSubstate) {
+          case HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_READING:
+            STLOG_HAL_V("%s - Sending PROP_GET_CONFIG(TEST_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, propNfcReadTestConfig,
+                                        sizeof(propNfcReadTestConfig), 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_TEST_CONFIG_WRITING:
+            STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(TEST_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen, 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_HW_CONFIG_READING:
+            STLOG_HAL_D("%s - Sending PROP_GET_CONFIG(HW_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, propNfcReadHwConfig,
+                                        sizeof(propNfcReadHwConfig), 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_NFCC_CONFIG_READING:
+            STLOG_HAL_D("%s - Sending PROP_GET_CONFIG(NFCC_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, propNfcReadNfccConfig,
+                                        sizeof(propNfcReadNfccConfig), 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_NFCC_CONFIG_WRITING:
+            STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(NFCC_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen, 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_LOGGING_CONFIG_READING:
+            if (!HalSendDownstreamTimer(mHalHandle, nciPropGetFwDbgTracesConfig,
+                                        sizeof(nciPropGetFwDbgTracesConfig),
+                                        100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_LOGGING_CONFIG_WRITING:
+            STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(LOGGING_CONFIG)",
+                        __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, nciPropEnableFwDbgTraces,
+                                        nciPropEnableFwDbgTracesLen, 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_IOT_CONFIG_READING:
+            STLOG_HAL_D("%s - Sending PROP_GET_CONFIG(IOT_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, propNfcReadInteropConfig,
+                                        sizeof(propNfcReadInteropConfig),
+                                        100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+          case HAL_WRAPPER_CONFSUBSTATE_IOT_CONFIG_WRITING:
+            STLOG_HAL_D("%s - Sending PROP_SET_CONFIG(IOT_CONFIG)", __func__);
+            if (!HalSendDownstreamTimer(mHalHandle, setcmd, setcmdLen, 100)) {
+              STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
+            }
+            break;
+        }
+
+        return;
+      }
+      break;
+
     case HAL_WRAPPER_STATE_CLOSING:
       if (event == HAL_WRAPPER_TIMEOUT_EVT) {
         STLOG_HAL_D("NFC-NCI HAL: %s  Timeout. Close anyway", __func__);
         HalSendDownstreamStopTimer(mHalHandle);
         hal_fd_close();
         mHalWrapperState = HAL_WRAPPER_STATE_CLOSED;
+        return;
+      }
+      break;
+
+    case HAL_WRAPPER_STATE_OPEN:
+      if (event == HAL_WRAPPER_TIMEOUT_EVT) {
+        STLOG_HAL_D(
+            "NFC-NCI HAL: %s  Timeout accessing the CLF. Recoveries %d/%d",
+            __func__, recoveryCount, recoveryMax);
+        HalSendDownstreamStopTimer(mHalHandle);
+        if (recoveryCount < recoveryMax) {
+          I2cRecovery();
+          recoveryCount++;
+          HalSendDownstreamTimer(mHalHandle, 5000);
+        } else {
+          // Failed to open.
+          mHalWrapperCallback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_FAILED);
+        }
         return;
       }
       break;
@@ -926,7 +1210,9 @@ static void halWrapperCallback(uint8_t event, uint8_t event_status) {
       }
       break;
 
+    case HAL_WRAPPER_STATE_LD_UPDATE:
     case HAL_WRAPPER_STATE_UPDATE:
+    case HAL_WRAPPER_STATE_AUTH:
       if (event == HAL_WRAPPER_TIMEOUT_EVT) {
         STLOG_HAL_E("%s - Timer for FW update procedure timeout, retry",
                     __func__);
@@ -939,7 +1225,9 @@ static void halWrapperCallback(uint8_t event, uint8_t event_status) {
 
     case HAL_WRAPPER_STATE_NFC_ENABLE_ON:
       if (event == HAL_WRAPPER_TIMEOUT_EVT) {
+        HalSendDownstreamStopTimer(mHalHandle);
         // timeout
+        isTimeout = true;
         // Send CORE_INIT_CMD
         STLOG_HAL_V("%s - Sending CORE_INIT_CMD", __func__);
         if (!HalSendDownstream(mHalHandle, coreInitCmd, sizeof(coreInitCmd))) {
@@ -966,10 +1254,9 @@ static void halWrapperCallback(uint8_t event, uint8_t event_status) {
           HalSendDownstreamStopTimer(mHalHandle);
           mTimerStarted = false;
           forceRecover = true;
-          if (!HalSendDownstream(mHalHandle, propNfcModeSetCmdOn,
-                                 sizeof(propNfcModeSetCmdOn))) {
-            STLOG_HAL_E("NFC-NCI HAL: %s  SendDownstream failed", __func__);
-          }
+          resetHandlerState();
+          I2cResetPulse();
+          mHalWrapperState = HAL_WRAPPER_STATE_OPEN;
         }
         return;
       }

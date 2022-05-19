@@ -102,10 +102,37 @@ NFCSTATUS_t ST_AntennaSelfTest(
     phAntenna_St_Resp_t* phAntenna_St_Resp /* out */);
 
 // Emulate CE on eSE during X seconds
-NFCSTATUS_t ST_eSE_CE_Test(int duration);
+NFCSTATUS_t ST_eSE_CE_Test(int duration, int* wasactivated);
+
+// Emulate CE on HCE during X seconds
+NFCSTATUS_t ST_HCE_CE_Test(int duration, int* wasactivated);
 
 // Detect and read tags during X seconds. Display a message if success
 NFCSTATUS_t ST_RW_Test(int duration);
+
+// Retrieve information on the CLF
+//  fw: NFC firmware version, 11 char string.
+//  hw: NFC hardware version, 6 char string.
+//  usn: NFC unique serial number, 15 char string.
+//  fw: NFC product identification number, 5 char string.
+NFCSTATUS_t ST_CLF_getInfo(char* fw, char* hw, char* usn, char* pid);
+
+// Retrieve CPLC of the eSE  (85 char string)
+NFCSTATUS_t ST_eSE_getCPLC(char* cplc);
+
+// Test SPI with Thales T=1 protocol
+NFCSTATUS_t ST_SPI_Thales_test(char* cplc);
+
+// APDU gate management
+NFCSTATUS_t ST_eSE_apdugate_on();
+NFCSTATUS_t ST_eSE_apdugate_off();
+NFCSTATUS_t ST_eSE_apdugate_getATR(size_t* atrlen, uint8_t* atr);
+NFCSTATUS_t ST_eSE_apdugate_transmit(size_t capdulen, uint8_t* capdu,
+                                     size_t* rapdulen, uint8_t* rapdu);
+
+// Search resonance frequency of the circuit. No metal around antenna when
+// executed!
+NFCSTATUS_t ST_AntennaFreqVNA(uint32_t* freq);
 
 #ifdef __cplusplus
 }

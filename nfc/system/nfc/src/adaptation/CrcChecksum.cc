@@ -92,7 +92,7 @@ uint16_t crcChecksumCompute(const unsigned char* buffer, int bufferLen) {
 *******************************************************************************/
 bool crcChecksumVerifyIntegrity(const char* filename) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s: filename=%s", __func__, filename);
+      << StringPrintf("%s; filename=%s", __func__, filename);
   bool isGood = false;
   int fileStream = open(filename, O_RDONLY);
   if (fileStream >= 0) {
@@ -110,14 +110,14 @@ bool crcChecksumVerifyIntegrity(const char* filename) {
     close(fileStream);
     if ((actualReadCrc == sizeof(checksum)) && (data.size() > 0)) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: data size=%zu", __func__, data.size());
+          << StringPrintf("%s; data size=%zu", __func__, data.size());
       if (checksum ==
           crcChecksumCompute((const unsigned char*)data.data(), data.size()))
         isGood = true;
       else
-        LOG(ERROR) << StringPrintf("%s: checksum mismatch", __func__);
+        LOG(ERROR) << StringPrintf("%s; checksum mismatch", __func__);
     } else
-      LOG(ERROR) << StringPrintf("%s: invalid length", __func__);
+      LOG(ERROR) << StringPrintf("%s; invalid length", __func__);
   } else
     isGood = true;  // assume file does not exist
   return isGood;

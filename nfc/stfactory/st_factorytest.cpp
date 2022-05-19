@@ -19,6 +19,9 @@
 
 #include "st_mtktools.h"
 
+#include "SpiLayerInterface.h"
+#include "SpiLayerComm.h"
+
 #ifndef REGE_VALUE
 // By default, measure at 3.6V. This requires VBAT >= 3.8V
 #define REGE_VALUE 0x10
@@ -192,9 +195,13 @@ void st_mt_event_chstate(enum mt_state newstate) {
   }
 }
 
+static int sIsLibInit = 0;
+
 // Initialize the library and start the loop thread.
 static int lib_init() {
   int ret;
+
+  if (sIsLibInit == 1) return 0;
 
   memset(st_mt_g_state, 0, sizeof(*st_mt_g_state));
 
@@ -234,12 +241,16 @@ static int lib_init() {
     return -1;
   }
 
+  sIsLibInit = 1;
+
   return 0;
 }
 
 static int lib_fini() {
   int ret;
   void* r;
+
+  if (sIsLibInit == 0) return 0;
 
   LOG(INFO) << StringPrintf("%s: Closing", __func__);
 
@@ -252,6 +263,8 @@ static int lib_fini() {
     LOG(ERROR) << StringPrintf("Warning: cannot wait for server handler: %s",
                                strerror(ret));
   }
+
+  sIsLibInit = 0;
 
   return 0;
 }
@@ -347,13 +360,43 @@ NFCSTATUS_t ST_AntennaSelfTest(
 
 static int has_read;
 static void reader_cb(enum rdr_ntf_type t, enum rdr_ntf_data d, int uidlen,
-                      uint8_t* uid, uint8_t discotype, uint8_t datarate) {
+                      uint8_t* uid, uint8_t discotype, uint8_t proto,
+                      uint8_t datarate) {
   (void)(uidlen);
   (void)(uid);
   (void)(discotype);
+  (void)(proto);
   (void)(datarate);
   LOG(INFO) << StringPrintf("%s: ntf %d %d", __func__, t, d);
   has_read++;
+  if (proto == NFC_PROTOCOL_MIFARE) {
+    // We found a MIFARE, try to auth sector 0 with default key
+    uint8_t authCmd[] = {
+        0x60, 0x00,                         // AUTH keyA sector 0
+        0x00, 0x00, 0x00, 0x00,             // UID (last 4 bytes, to be updated)
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF  // Key value
+    };
+    uint8_t bufRecv[256];
+    size_t recLen = sizeof(bufRecv);
+    memcpy(authCmd + 2, uid + (uidlen - 4), 4);
+    int ret =
+        st_mt_glue_raw_transceive(authCmd, sizeof(authCmd), bufRecv, &recLen);
+
+    if (ret == 0) {
+      // AUTH was success, read block 0
+      uint8_t readCmd[] = {
+          0x30, 0x00,  // READ block 0
+      };
+
+      recLen = sizeof(bufRecv);
+      ret =
+          st_mt_glue_raw_transceive(readCmd, sizeof(readCmd), bufRecv, &recLen);
+      if (ret == 0 && recLen == 0x10) {
+        LOG(INFO) << StringPrintf("%s: MFC block #0 read successfully",
+                                  __func__);
+      }
+    }
+  }
 }
 
 // Emulate CE on eSE during X seconds
@@ -377,9 +420,16 @@ NFCSTATUS_t ST_RW_Test(int duration) {
   return has_read ? NFCSTATUS_SUCCESS : NFCSTATUS_FAILED;
 }
 
+static int has_ce_activated;
+static void ce_cb() {
+  LOG(INFO) << StringPrintf("%s: ntf", __func__);
+  has_ce_activated++;
+}
+
 // Detect and read tags during X seconds. Display a message if success
-NFCSTATUS_t ST_eSE_CE_Test(int duration) __attribute__((visibility("default")));
-NFCSTATUS_t ST_eSE_CE_Test(int duration) {
+NFCSTATUS_t ST_eSE_CE_Test(int duration, int* wasactivated)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_CE_Test(int duration, int* wasactivated) {
   int ret;
   LOG(INFO) << StringPrintf("%s: Enter", __func__);
 
@@ -388,10 +438,200 @@ NFCSTATUS_t ST_eSE_CE_Test(int duration) {
   st_mt_g_state->ce_techs.b = 1;
   st_mt_g_state->ce_techs.f = 1;
 
-  ret = st_mt_glue_startmode(0, NULL, NULL, 1, NULL);
+  has_ce_activated = 0;
+
+  ret = st_mt_glue_startmode(0, NULL, NULL, 1, ce_cb);
   if (ret != 0) return NFCSTATUS_FAILED;
 
   sleep(duration);
+
+  if (wasactivated) *wasactivated = has_ce_activated;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+// Detect and read tags during X seconds. Display a message if success
+NFCSTATUS_t ST_HCE_CE_Test(int duration, int* wasactivated)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_HCE_CE_Test(int duration, int* wasactivated) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  st_mt_g_state->ce_sel = st_mt_state::HCE;
+  st_mt_g_state->ce_techs.a = 1;
+  st_mt_g_state->ce_techs.b = 1;
+  st_mt_g_state->ce_techs.f = 1;
+
+  has_ce_activated = 0;
+
+  ret = st_mt_glue_startmode(0, NULL, NULL, 1, ce_cb);
+  if (ret != 0) return NFCSTATUS_FAILED;
+
+  sleep(duration);
+
+  if (wasactivated) *wasactivated = has_ce_activated;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+// Retrieve information on the CLF
+NFCSTATUS_t ST_CLF_getInfo(char* fw, char* hw, char* usn, char* pid)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_CLF_getInfo(char* fw, char* hw, char* usn, char* pid) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  ret = st_mt_glue_getClfInfo(fw, hw, usn, pid);
+  if (ret != 0) return NFCSTATUS_FAILED;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+// Retrieve CPLC of the eSE  (85 char string)
+NFCSTATUS_t ST_eSE_getCPLC(char* cplc) __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_getCPLC(char* cplc) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  ret = st_mt_glue_getEseCPLC(cplc);
+  if (ret != 0) return NFCSTATUS_FAILED;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+static bool apdugate_isStarted = false;
+
+NFCSTATUS_t ST_eSE_apdugate_on() __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_apdugate_on() {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  if (!apdugate_isStarted) {
+    if (ST_TestMode_open() != NFCSTATUS_SUCCESS) return NFCSTATUS_FAILED;
+
+    ret = st_mt_glue_apduGateOpen();
+    if (ret != 0) return NFCSTATUS_FAILED;
+
+    apdugate_isStarted = true;
+  }
+
+  return NFCSTATUS_SUCCESS;
+}
+
+NFCSTATUS_t ST_eSE_apdugate_off() __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_apdugate_off() {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  if (apdugate_isStarted) {
+    ret = st_mt_glue_apduGateClose();
+    if (ret != 0) return NFCSTATUS_FAILED;
+
+    apdugate_isStarted = false;
+    return 0;
+  }
+
+  return NFCSTATUS_SUCCESS;
+}
+
+NFCSTATUS_t ST_eSE_apdugate_getATR(size_t* atrlen, uint8_t* atr)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_apdugate_getATR(size_t* atrlen, uint8_t* atr) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  if (ST_eSE_apdugate_on() != NFCSTATUS_SUCCESS) return NFCSTATUS_FAILED;
+
+  ret = st_mt_glue_apduGateGetAtr(atrlen, atr);
+  if (ret != 0) return NFCSTATUS_FAILED;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+NFCSTATUS_t ST_eSE_apdugate_transmit(size_t capdulen, uint8_t* capdu,
+                                     size_t* rapdulen, uint8_t* rapdu)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_eSE_apdugate_transmit(size_t capdulen, uint8_t* capdu,
+                                     size_t* rapdulen, uint8_t* rapdu) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  if (ST_eSE_apdugate_on() != NFCSTATUS_SUCCESS) return NFCSTATUS_FAILED;
+
+  ret = st_mt_glue_apduGateTransmit(capdulen, capdu, rapdulen, rapdu);
+  if (ret != 0) return NFCSTATUS_FAILED;
+
+  return NFCSTATUS_SUCCESS;
+}
+
+NFCSTATUS_t ST_SPI_Thales_test(char* cplc)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_SPI_Thales_test(char* cplc) {
+  const char* ese_node_st54 = "/dev/st54spi";
+  SpiDriver_config_t tSpiDriver;
+  uint8_t result;
+  char* resp = NULL;
+  int respLen = 0;
+  char wrappedSelectIsd[] = {0x12, 0x00, 0x0E, 0x00, 0xA4, 0x04,
+                             0x00, 0x08, 0xA0, 0x00, 0x00, 0x01,
+                             0x51, 0x00, 0x00, 0x00, 0x00, 0x44};
+  char wrappedGetCplc[] = {0x12, 0x40, 0x05, 0x80, 0xCA,
+                           0x9F, 0x7F, 0x00, 0xFD};
+
+  tSpiDriver.pDevName = ese_node_st54;
+  result = SpiLayerInterface_init(&tSpiDriver);
+  if (result == 0) {
+    result = SpiLayerComm_SendApdu(wrappedSelectIsd, sizeof(wrappedSelectIsd),
+                                   &resp, &respLen);
+  }
+  if ((result == 0) && (respLen > 2) && (resp[respLen - 2] == 0x90) &&
+      (resp[respLen - 1] == 0x00)) {
+    LOG(INFO) << StringPrintf("%s: ISD selected successfully", __func__);
+    result = SpiLayerComm_SendApdu(wrappedGetCplc, sizeof(wrappedGetCplc),
+                                   &resp, &respLen);
+  } else {
+    LOG(INFO) << StringPrintf("%s: resp[%d -2] == %02hhx", __func__, respLen,
+                              resp[respLen - 2]);
+  }
+
+  if ((result == 0) && (respLen > 2) && (resp[respLen - 2] == 0x90) &&
+      (resp[respLen - 1] == 0x00)) {
+    LOG(INFO) << StringPrintf("%s: CPLC read successfully", __func__);
+  } else {
+    result = -1;
+  }
+
+  SpiLayerInterface_close(tSpiDriver.pDevHandle);
+
+  if (result != 0) return NFCSTATUS_FAILED;
+
+  // Read the CPLC:
+  if (resp[0] == 0x9F && resp[1] == 0x7f) {
+    if (resp[2] != 42) {
+      LOG(ERROR) << "CPLC with invalid length != 42";
+      return 1;
+    }
+    for (int i = 0; i < 42; i++) {
+      sprintf(cplc + 2 * i, "%02hhx", resp[3 + i]);
+    }
+  } else {
+    LOG(ERROR) << StringPrintf(
+        "Got unexpected data: %02hhx%02hhx%02hhx%02hhx%02hhx%02hhx%02hhx",
+        resp[0], resp[1], resp[2], resp[3], resp[4], resp[5], resp[6]);
+    return 1;
+  }
+
+  return NFCSTATUS_SUCCESS;
+}
+
+NFCSTATUS_t ST_AntennaFreqVNA(uint32_t* freq)
+    __attribute__((visibility("default")));
+NFCSTATUS_t ST_AntennaFreqVNA(uint32_t* freq) {
+  int ret;
+  LOG(INFO) << StringPrintf("%s: Enter", __func__);
+
+  ret = st_mt_glue_eVNA(freq);
+  if (ret != 0) return NFCSTATUS_FAILED;
 
   return NFCSTATUS_SUCCESS;
 }

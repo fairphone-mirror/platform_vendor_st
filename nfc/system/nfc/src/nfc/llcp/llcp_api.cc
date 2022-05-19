@@ -51,7 +51,7 @@ tLLCP_TEST_PARAMS llcp_test_params = {
 *******************************************************************************/
 void LLCP_SetTestParams(uint8_t version, uint16_t wks) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("version:0x%02X, wks:0x%04X", version, wks);
+      << StringPrintf("%s; version:0x%02X, wks:0x%04X", __func__, version, wks);
 
   if (version != 0xFF) llcp_test_params.version = version;
 
@@ -99,26 +99,25 @@ void LLCP_SetConfig(uint16_t link_miu, uint8_t opt, uint8_t wt,
                     uint16_t data_link_timeout,
                     uint16_t delay_first_pdu_timeout) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
+      << StringPrintf("%s; link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
                       __func__, link_miu, opt, wt, link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s -                 inact_timeout (init:%d,target:%d), symm_delay:%d, "
+      "%s;  inact_timeout (init:%d,target:%d), symm_delay:%d, "
       "data_link_timeout:%d",
       __func__, inact_timeout_init, inact_timeout_target, symm_delay,
       data_link_timeout);
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s -                 delay_first_pdu_timeout:%d",
-                      __func__, delay_first_pdu_timeout);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s;  delay_first_pdu_timeout:%d", __func__, delay_first_pdu_timeout);
 
   if (link_miu < LLCP_DEFAULT_MIU) {
     LOG(ERROR) << StringPrintf(
-        "%s - link_miu shall not be smaller than "
+        "%s; link_miu shall not be smaller than "
         "LLCP_DEFAULT_MIU (%d)",
         __func__, LLCP_DEFAULT_MIU);
     link_miu = LLCP_DEFAULT_MIU;
   } else if (link_miu > LLCP_MAX_MIU) {
     LOG(ERROR) << StringPrintf(
-        "%s - link_miu shall not be bigger than LLCP_MAX_MIU "
+        "%s; link_miu shall not be bigger than LLCP_MAX_MIU "
         "(%d)",
         __func__, LLCP_MAX_MIU);
     link_miu = LLCP_MAX_MIU;
@@ -127,7 +126,7 @@ void LLCP_SetConfig(uint16_t link_miu, uint8_t opt, uint8_t wt,
   /* if Link MIU is bigger than GKI buffer */
   if (link_miu > LLCP_MIU) {
     LOG(ERROR) << StringPrintf(
-        "%s - link_miu shall not be bigger than LLCP_MIU (%zu)", __func__,
+        "%s; link_miu shall not be bigger than LLCP_MIU (%zu)", __func__,
         LLCP_MIU);
     llcp_cb.lcb.local_link_miu = LLCP_MIU;
   } else
@@ -138,13 +137,13 @@ void LLCP_SetConfig(uint16_t link_miu, uint8_t opt, uint8_t wt,
 
   if (link_timeout < LLCP_LTO_UNIT) {
     LOG(ERROR) << StringPrintf(
-        "link_timeout shall not be smaller than "
+        "%s; link_timeout shall not be smaller than "
         "LLCP_LTO_UNIT (%d ms)",
-        LLCP_LTO_UNIT);
+        __func__, LLCP_LTO_UNIT);
     llcp_cb.lcb.local_lto = LLCP_DEFAULT_LTO_IN_MS;
   } else if (link_timeout > LLCP_MAX_LTO_IN_MS) {
     LOG(ERROR) << StringPrintf(
-        "%s - link_timeout shall not be bigger than "
+        "%s; link_timeout shall not be bigger than "
         "LLCP_MAX_LTO_IN_MS (%d ms)",
         __func__, LLCP_MAX_LTO_IN_MS);
     llcp_cb.lcb.local_lto = LLCP_MAX_LTO_IN_MS;
@@ -192,15 +191,15 @@ void LLCP_GetConfig(uint16_t* p_link_miu, uint8_t* p_opt, uint8_t* p_wt,
   *p_delay_first_pdu_timeout = llcp_cb.lcb.delay_first_pdu_timeout;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
+      << StringPrintf("%s; link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
                       __func__, *p_link_miu, *p_opt, *p_wt, *p_link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - inact_timeout (init:%d, target:%d), symm_delay:%d, "
+      "%s; inact_timeout (init:%d, target:%d), symm_delay:%d, "
       "data_link_timeout:%d",
       __func__, *p_inact_timeout_init, *p_inact_timeout_target, *p_symm_delay,
       *p_data_link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - delay_first_pdu_timeout:%d", __func__, *p_delay_first_pdu_timeout);
+      "%s; delay_first_pdu_timeout:%d", __func__, *p_delay_first_pdu_timeout);
 }
 
 /*******************************************************************************
@@ -236,7 +235,7 @@ void LLCP_GetDiscoveryConfig(uint8_t* p_wt, uint8_t* p_gen_bytes,
 
   if (*p_gen_bytes_len < LLCP_MIN_GEN_BYTES) {
     LOG(ERROR) << StringPrintf(
-        "%s - GenBytes length shall not be smaller than "
+        "%s; GenBytes length shall not be smaller than "
         "LLCP_MIN_GEN_BYTES (%d)",
         __func__, LLCP_MIN_GEN_BYTES);
     *p_gen_bytes_len = 0;
@@ -308,7 +307,7 @@ void LLCP_GetDiscoveryConfig(uint8_t* p_wt, uint8_t* p_gen_bytes,
 tLLCP_STATUS LLCP_ActivateLink(tLLCP_ACTIVATE_CONFIG config,
                                tLLCP_LINK_CBACK* p_link_cback) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_state = %d", __func__, llcp_cb.lcb.link_state);
+      << StringPrintf("%s; link_state = %d", __func__, llcp_cb.lcb.link_state);
 
   if ((llcp_cb.lcb.link_state == LLCP_LINK_STATE_DEACTIVATED) &&
       (p_link_cback)) {
@@ -333,7 +332,7 @@ tLLCP_STATUS LLCP_ActivateLink(tLLCP_ACTIVATE_CONFIG config,
 *******************************************************************************/
 tLLCP_STATUS LLCP_DeactivateLink(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_state = %d", __func__, llcp_cb.lcb.link_state);
+      << StringPrintf("%s; link_state = %d", __func__, llcp_cb.lcb.link_state);
 
   if (llcp_cb.lcb.link_state != LLCP_LINK_STATE_DEACTIVATED) {
     llcp_link_deactivate(LLCP_LINK_LOCAL_INITIATED);
@@ -371,15 +370,15 @@ uint8_t LLCP_RegisterServer(uint8_t reg_sap, uint8_t link_type,
   };
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - SAP:0x%x, link_type:0x%x, ServiceName:<%s>", __func__, reg_sap,
+      "%s; SAP:0x%x, link_type:0x%x, ServiceName:<%s>", __func__, reg_sap,
       link_type, ((p_service_name.empty()) ? "" : p_service_name.c_str()));
 
   if (!p_app_cback) {
-    LOG(ERROR) << StringPrintf("%s - Callback must be provided", __func__);
+    LOG(ERROR) << StringPrintf("%s; Callback must be provided", __func__);
     return LLCP_INVALID_SAP;
   } else if (((link_type & LLCP_LINK_TYPE_LOGICAL_DATA_LINK) == 0x00) &&
              ((link_type & LLCP_LINK_TYPE_DATA_LINK_CONNECTION) == 0x00)) {
-    LOG(ERROR) << StringPrintf("%s - link type (0x%x) must be specified",
+    LOG(ERROR) << StringPrintf("%s; link type (0x%x) must be specified",
                                __func__, link_type);
     return LLCP_INVALID_SAP;
   }
@@ -395,20 +394,20 @@ uint8_t LLCP_RegisterServer(uint8_t reg_sap, uint8_t link_type,
     }
 
     if (reg_sap == LLCP_INVALID_SAP) {
-      LOG(ERROR) << StringPrintf("%s - out of resource", __func__);
+      LOG(ERROR) << StringPrintf("%s; out of resource", __func__);
       return LLCP_INVALID_SAP;
     }
   } else if (reg_sap == LLCP_SAP_LM) {
-    LOG(ERROR) << StringPrintf("%s - SAP (0x%x) is for link manager", __func__,
+    LOG(ERROR) << StringPrintf("%s; SAP (0x%x) is for link manager", __func__,
                                reg_sap);
     return LLCP_INVALID_SAP;
   } else if (reg_sap <= LLCP_UPPER_BOUND_WK_SAP) {
     if (reg_sap >= LLCP_MAX_WKS) {
-      LOG(ERROR) << StringPrintf("%s - out of resource for SAP (0x%x)",
-                                 __func__, reg_sap);
+      LOG(ERROR) << StringPrintf("%s; out of resource for SAP (0x%x)", __func__,
+                                 reg_sap);
       return LLCP_INVALID_SAP;
     } else if (llcp_cb.wks_cb[reg_sap].p_app_cback) {
-      LOG(ERROR) << StringPrintf("%s - SAP (0x%x) is already registered",
+      LOG(ERROR) << StringPrintf("%s; SAP (0x%x) is already registered",
                                  __func__, reg_sap);
       return LLCP_INVALID_SAP;
     } else {
@@ -416,19 +415,19 @@ uint8_t LLCP_RegisterServer(uint8_t reg_sap, uint8_t link_type,
     }
   } else if (reg_sap <= LLCP_UPPER_BOUND_SDP_SAP) {
     if (reg_sap - LLCP_LOWER_BOUND_SDP_SAP >= LLCP_MAX_SERVER) {
-      LOG(ERROR) << StringPrintf("%s - out of resource for SAP (0x%x)",
-                                 __func__, reg_sap);
+      LOG(ERROR) << StringPrintf("%s; out of resource for SAP (0x%x)", __func__,
+                                 reg_sap);
       return LLCP_INVALID_SAP;
     } else if (llcp_cb.server_cb[reg_sap - LLCP_LOWER_BOUND_SDP_SAP]
                    .p_app_cback) {
-      LOG(ERROR) << StringPrintf("%s - SAP (0x%x) is already registered",
+      LOG(ERROR) << StringPrintf("%s; SAP (0x%x) is already registered",
                                  __func__, reg_sap);
       return LLCP_INVALID_SAP;
     } else {
       p_app_cb = &llcp_cb.server_cb[reg_sap - LLCP_LOWER_BOUND_SDP_SAP];
     }
   } else if (reg_sap >= LLCP_LOWER_BOUND_LOCAL_SAP) {
-    LOG(ERROR) << StringPrintf("%s - SAP (0x%x) must be less than 0x%x",
+    LOG(ERROR) << StringPrintf("%s; SAP (0x%x) must be less than 0x%x",
                                __func__, reg_sap, LLCP_LOWER_BOUND_LOCAL_SAP);
     return LLCP_INVALID_SAP;
   }
@@ -438,14 +437,14 @@ uint8_t LLCP_RegisterServer(uint8_t reg_sap, uint8_t link_type,
   if (!p_service_name.empty()) {
     length = p_service_name.length();
     if (length > LLCP_MAX_SN_LEN) {
-      LOG(ERROR) << StringPrintf("%s - Service Name (%d bytes) is too long",
+      LOG(ERROR) << StringPrintf("%s; Service Name (%d bytes) is too long",
                                  __func__, length);
       return LLCP_INVALID_SAP;
     }
 
     p_app_cb->p_service_name = (char*)GKI_getbuf((uint16_t)(length + 1));
     if (p_app_cb->p_service_name == nullptr) {
-      LOG(ERROR) << StringPrintf("%s - Out of resource", __func__);
+      LOG(ERROR) << StringPrintf("%s; Out of resource", __func__);
       return LLCP_INVALID_SAP;
     }
 
@@ -462,7 +461,7 @@ uint8_t LLCP_RegisterServer(uint8_t reg_sap, uint8_t link_type,
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Registered SAP = 0x%02X", __func__, reg_sap);
+      << StringPrintf("%s; Registered SAP = 0x%02X", __func__, reg_sap);
 
   if (link_type & LLCP_LINK_TYPE_LOGICAL_DATA_LINK) {
     llcp_cb.num_logical_data_link++;
@@ -491,14 +490,14 @@ uint8_t LLCP_RegisterClient(uint8_t link_type, tLLCP_APP_CBACK* p_app_cback) {
   tLLCP_APP_CB* p_app_cb;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_type = 0x%x", __func__, link_type);
+      << StringPrintf("%s; link_type = 0x%x", __func__, link_type);
 
   if (!p_app_cback) {
-    LOG(ERROR) << StringPrintf("%s - Callback must be provided", __func__);
+    LOG(ERROR) << StringPrintf("%s; Callback must be provided", __func__);
     return LLCP_INVALID_SAP;
   } else if (((link_type & LLCP_LINK_TYPE_LOGICAL_DATA_LINK) == 0x00) &&
              ((link_type & LLCP_LINK_TYPE_DATA_LINK_CONNECTION) == 0x00)) {
-    LOG(ERROR) << StringPrintf("%s - link type (0x%x) must be specified",
+    LOG(ERROR) << StringPrintf("%s; link type (0x%x) must be specified",
                                __func__, link_type);
     return LLCP_INVALID_SAP;
   }
@@ -514,7 +513,7 @@ uint8_t LLCP_RegisterClient(uint8_t link_type, tLLCP_APP_CBACK* p_app_cback) {
   }
 
   if (reg_sap == LLCP_INVALID_SAP) {
-    LOG(ERROR) << StringPrintf("%s - out of resource", __func__);
+    LOG(ERROR) << StringPrintf("%s; out of resource", __func__);
     return LLCP_INVALID_SAP;
   }
 
@@ -523,7 +522,7 @@ uint8_t LLCP_RegisterClient(uint8_t link_type, tLLCP_APP_CBACK* p_app_cback) {
   p_app_cb->link_type = link_type;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Registered SAP = 0x%02X", __func__, reg_sap);
+      << StringPrintf("%s; Registered SAP = 0x%02X", __func__, reg_sap);
 
   if (link_type & LLCP_LINK_TYPE_LOGICAL_DATA_LINK) {
     llcp_cb.num_logical_data_link++;
@@ -548,12 +547,12 @@ tLLCP_STATUS LLCP_Deregister(uint8_t local_sap) {
   tLLCP_APP_CB* p_app_cb;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - SAP:0x%x", __func__, local_sap);
+      << StringPrintf("%s; SAP:0x%x", __func__, local_sap);
 
   p_app_cb = llcp_util_get_app_cb(local_sap);
 
   if ((!p_app_cb) || (p_app_cb->p_app_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - SAP (0x%x) is not registered", __func__,
+    LOG(ERROR) << StringPrintf("%s; SAP (0x%x) is not registered", __func__,
                                local_sap);
     return LLCP_STATUS_FAIL;
   }
@@ -612,7 +611,7 @@ bool LLCP_IsLogicalLinkCongested(uint8_t local_sap, uint8_t num_pending_ui_pdu,
   tLLCP_APP_CB* p_app_cb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, pending = (%d, %d, %d)", __func__, local_sap,
+      "%s; Local SAP:0x%x, pending = (%d, %d, %d)", __func__, local_sap,
       num_pending_ui_pdu, total_pending_ui_pdu, total_pending_i_pdu);
 
   p_app_cb = llcp_util_get_app_cb(local_sap);
@@ -654,35 +653,35 @@ tLLCP_STATUS LLCP_SendUI(uint8_t ssap, uint8_t dsap, NFC_HDR* p_buf) {
   tLLCP_APP_CB* p_app_cb;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - SSAP=0x%x, DSAP=0x%x", __func__, ssap, dsap);
+      << StringPrintf("%s; SSAP=0x%x, DSAP=0x%x", __func__, ssap, dsap);
 
   p_app_cb = llcp_util_get_app_cb(ssap);
 
   if ((p_app_cb == nullptr) || (p_app_cb->p_app_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - SSAP (0x%x) is not registered", __func__,
+    LOG(ERROR) << StringPrintf("%s; SSAP (0x%x) is not registered", __func__,
                                ssap);
   } else if ((p_app_cb->link_type & LLCP_LINK_TYPE_LOGICAL_DATA_LINK) == 0) {
-    LOG(ERROR) << StringPrintf(
-        "%s - Logical link on SSAP (0x%x) is not enabled", __func__, ssap);
+    LOG(ERROR) << StringPrintf("%s; Logical link on SSAP (0x%x) is not enabled",
+                               __func__, ssap);
   } else if (llcp_cb.lcb.link_state != LLCP_LINK_STATE_ACTIVATED) {
-    LOG(ERROR) << StringPrintf("LLCP link is not activated");
+    LOG(ERROR) << StringPrintf("%s; LLCP link is not activated", __func__);
   } else if ((llcp_cb.lcb.peer_opt == LLCP_LSC_UNKNOWN) ||
              (llcp_cb.lcb.peer_opt & LLCP_LSC_1)) {
     if (p_buf->len <= llcp_cb.lcb.peer_miu) {
       if (p_buf->offset >= LLCP_MIN_OFFSET) {
         status = llcp_util_send_ui(ssap, dsap, p_app_cb, p_buf);
       } else {
-        LOG(ERROR) << StringPrintf("%s - offset (%d) must be %d at least",
+        LOG(ERROR) << StringPrintf("%s; offset (%d) must be %d at least",
                                    __func__, p_buf->offset, LLCP_MIN_OFFSET);
       }
     } else {
       LOG(ERROR) << StringPrintf(
-          "%s - Data length shall not be bigger than peer's link "
+          "%s; Data length shall not be bigger than peer's link "
           "MIU",
           __func__);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - Peer doesn't support connectionless link",
+    LOG(ERROR) << StringPrintf("%s; Peer doesn't support connectionless link",
                                __func__);
   }
 
@@ -717,7 +716,7 @@ bool LLCP_ReadLogicalLinkData(uint8_t local_sap, uint32_t max_data_len,
   uint16_t pdu_hdr, ui_pdu_length;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Local SAP:0x%x", __func__, local_sap);
+      << StringPrintf("%s; Local SAP:0x%x", __func__, local_sap);
 
   *p_data_len = 0;
 
@@ -780,7 +779,7 @@ bool LLCP_ReadLogicalLinkData(uint8_t local_sap, uint32_t max_data_len,
       return false;
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - Unregistered SAP:0x%x", __func__,
+    LOG(ERROR) << StringPrintf("%s; Unregistered SAP:0x%x", __func__,
                                local_sap);
 
     return false;
@@ -805,7 +804,7 @@ uint32_t LLCP_FlushLogicalLinkRxData(uint8_t local_sap) {
   uint16_t ui_pdu_length;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Local SAP:0x%x", __func__, local_sap);
+      << StringPrintf("%s; Local SAP:0x%x", __func__, local_sap);
 
   p_app_cb = llcp_util_get_app_cb(local_sap);
 
@@ -838,7 +837,8 @@ uint32_t LLCP_FlushLogicalLinkRxData(uint8_t local_sap) {
     /* number of received UI PDU is decreased so check rx congestion status */
     llcp_util_check_rx_congested_status();
   } else {
-    LOG(ERROR) << StringPrintf("Unregistered SAP:0x%x", local_sap);
+    LOG(ERROR) << StringPrintf("%s; Unregistered SAP:0x%x", __func__,
+                               local_sap);
   }
 
   return (flushed_length);
@@ -864,12 +864,12 @@ tLLCP_STATUS LLCP_ConnectReq(uint8_t reg_sap, uint8_t dsap,
   tLLCP_CONNECTION_PARAMS params;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - reg_sap=0x%x, DSAP=0x%x", __func__, reg_sap, dsap);
+      << StringPrintf("%s; reg_sap=0x%x, DSAP=0x%x", __func__, reg_sap, dsap);
 
   if ((llcp_cb.lcb.peer_opt != LLCP_LSC_UNKNOWN) &&
       ((llcp_cb.lcb.peer_opt & LLCP_LSC_2) == 0)) {
     LOG(ERROR) << StringPrintf(
-        "%s - Peer doesn't support connection-oriented link", __func__);
+        "%s; Peer doesn't support connection-oriented link", __func__);
     return LLCP_STATUS_FAIL;
   }
 
@@ -884,20 +884,20 @@ tLLCP_STATUS LLCP_ConnectReq(uint8_t reg_sap, uint8_t dsap,
 
   /* if application is registered */
   if ((p_app_cb == nullptr) || (p_app_cb->p_app_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - SSAP (0x%x) is not registered", __func__,
+    LOG(ERROR) << StringPrintf("%s; SSAP (0x%x) is not registered", __func__,
                                reg_sap);
     return LLCP_STATUS_FAIL;
   }
 
   if (dsap == LLCP_SAP_LM) {
-    LOG(ERROR) << StringPrintf("%s - DSAP (0x%x) must not be link manager SAP",
+    LOG(ERROR) << StringPrintf("%s; DSAP (0x%x) must not be link manager SAP",
                                __func__, dsap);
     return LLCP_STATUS_FAIL;
   }
 
   if (dsap == LLCP_SAP_SDP) {
     if (strlen(p_params->sn) > LLCP_MAX_SN_LEN) {
-      LOG(ERROR) << StringPrintf("%s - Service Name (%zu bytes) is too long",
+      LOG(ERROR) << StringPrintf("%s; Service Name (%zu bytes) is too long",
                                  __func__, strlen(p_params->sn));
       return LLCP_STATUS_FAIL;
     }
@@ -905,7 +905,7 @@ tLLCP_STATUS LLCP_ConnectReq(uint8_t reg_sap, uint8_t dsap,
 
   if ((p_params) && (p_params->miu > llcp_cb.lcb.local_link_miu)) {
     LOG(ERROR) << StringPrintf(
-        "%s - Data link MIU shall not be bigger than local link "
+        "%s; Data link MIU shall not be bigger than local link "
         "MIU",
         __func__);
     return LLCP_STATUS_FAIL;
@@ -920,7 +920,7 @@ tLLCP_STATUS LLCP_ConnectReq(uint8_t reg_sap, uint8_t dsap,
     ** the same local SAP.
     */
     LOG(ERROR) << StringPrintf(
-        "%s - There is pending connect request on this reg_sap", __func__);
+        "%s; There is pending connect request on this reg_sap", __func__);
     return LLCP_STATUS_FAIL;
   }
 
@@ -930,7 +930,7 @@ tLLCP_STATUS LLCP_ConnectReq(uint8_t reg_sap, uint8_t dsap,
     status =
         llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_API_CONNECT_REQ, p_params);
     if (status != LLCP_STATUS_SUCCESS) {
-      LOG(ERROR) << StringPrintf("%s - Error in state machine", __func__);
+      LOG(ERROR) << StringPrintf("%s; Error in state machine", __func__);
       llcp_util_deallocate_data_link(p_dlcb);
       return LLCP_STATUS_FAIL;
     }
@@ -959,7 +959,7 @@ tLLCP_STATUS LLCP_ConnectCfm(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_CONNECTION_PARAMS params;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x)", __func__, local_sap, remote_sap);
+      "%s; Local SAP:0x%x, Remote SAP:0x%x)", __func__, local_sap, remote_sap);
 
   if (!p_params) {
     params.miu = LLCP_DEFAULT_MIU;
@@ -969,7 +969,7 @@ tLLCP_STATUS LLCP_ConnectCfm(uint8_t local_sap, uint8_t remote_sap,
   }
   if (p_params->miu > llcp_cb.lcb.local_link_miu) {
     LOG(ERROR) << StringPrintf(
-        "%s - Data link MIU shall not be bigger than local link "
+        "%s; Data link MIU shall not be bigger than local link "
         "MIU",
         __func__);
     return LLCP_STATUS_FAIL;
@@ -981,7 +981,7 @@ tLLCP_STATUS LLCP_ConnectCfm(uint8_t local_sap, uint8_t remote_sap,
     status =
         llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_API_CONNECT_CFM, p_params);
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
     status = LLCP_STATUS_FAIL;
   }
 
@@ -1010,7 +1010,7 @@ tLLCP_STATUS LLCP_ConnectReject(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Local SAP:0x%x, Remote SAP:0x%x, reason:0x%x",
+      << StringPrintf("%s; Local SAP:0x%x, Remote SAP:0x%x, reason:0x%x",
                       __func__, local_sap, remote_sap, reason);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
@@ -1020,7 +1020,7 @@ tLLCP_STATUS LLCP_ConnectReject(uint8_t local_sap, uint8_t remote_sap,
         llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_API_CONNECT_REJECT, &reason);
     llcp_util_deallocate_data_link(p_dlcb);
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
     status = LLCP_STATUS_FAIL;
   }
 
@@ -1044,7 +1044,7 @@ bool LLCP_IsDataLinkCongested(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x, pending = "
+      "%s; Local SAP:0x%x, Remote SAP:0x%x, pending = "
       "(%d, %d, %d)",
       __func__, local_sap, remote_sap, num_pending_i_pdu, total_pending_ui_pdu,
       total_pending_i_pdu);
@@ -1085,7 +1085,7 @@ tLLCP_STATUS LLCP_SendData(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
+      "%s; Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1094,17 +1094,17 @@ tLLCP_STATUS LLCP_SendData(uint8_t local_sap, uint8_t remote_sap,
       if (p_buf->offset >= LLCP_MIN_OFFSET) {
         status = llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_API_DATA_REQ, p_buf);
       } else {
-        LOG(ERROR) << StringPrintf("%s - offset (%d) must be %d at least",
+        LOG(ERROR) << StringPrintf("%s; offset (%d) must be %d at least",
                                    __func__, p_buf->offset, LLCP_MIN_OFFSET);
       }
     } else {
       LOG(ERROR) << StringPrintf(
-          "%s - Information (%d bytes) cannot be more than peer "
+          "%s; Information (%d bytes) cannot be more than peer "
           "MIU (%d bytes)",
           __func__, p_buf->len, p_dlcb->remote_miu);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
   }
 
   if (status == LLCP_STATUS_FAIL) {
@@ -1138,7 +1138,7 @@ bool LLCP_ReadDataLinkData(uint8_t local_sap, uint8_t remote_sap,
   uint16_t i_pdu_length;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
+      "%s; Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1205,7 +1205,7 @@ bool LLCP_ReadDataLinkData(uint8_t local_sap, uint8_t remote_sap,
       return false;
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link connection", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link connection", __func__);
 
     return false;
   }
@@ -1229,7 +1229,7 @@ uint32_t LLCP_FlushDataLinkRxData(uint8_t local_sap, uint8_t remote_sap) {
   uint16_t i_pdu_length;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
+      "%s; Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1269,7 +1269,7 @@ uint32_t LLCP_FlushDataLinkRxData(uint8_t local_sap, uint8_t remote_sap) {
     /* number of received I PDU is decreased so check rx congestion status */
     llcp_util_check_rx_congested_status();
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link connection", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link connection", __func__);
   }
 
   return (flushed_length);
@@ -1291,8 +1291,8 @@ tLLCP_STATUS LLCP_DisconnectReq(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Local SAP:0x%x, Remote SAP:0x%x, flush=%d",
-                      __func__, local_sap, remote_sap, flush);
+      << StringPrintf("%s; Local SAP:0x%x, Remote SAP:0x%x, flush=%d", __func__,
+                      local_sap, remote_sap, flush);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1300,7 +1300,7 @@ tLLCP_STATUS LLCP_DisconnectReq(uint8_t local_sap, uint8_t remote_sap,
     status =
         llcp_dlsm_execute(p_dlcb, LLCP_DLC_EVENT_API_DISCONNECT_REQ, &flush);
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
     status = LLCP_STATUS_FAIL;
   }
 
@@ -1324,7 +1324,7 @@ tLLCP_STATUS LLCP_SetTxCompleteNtf(uint8_t local_sap, uint8_t remote_sap) {
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
+      "%s; Local SAP:0x%x, Remote SAP:0x%x", __func__, local_sap, remote_sap);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1333,7 +1333,7 @@ tLLCP_STATUS LLCP_SetTxCompleteNtf(uint8_t local_sap, uint8_t remote_sap) {
     p_dlcb->flags |= LLCP_DATA_LINK_FLAG_NOTIFY_TX_DONE;
     status = LLCP_STATUS_SUCCESS;
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
     status = LLCP_STATUS_FAIL;
   }
 
@@ -1356,7 +1356,7 @@ tLLCP_STATUS LLCP_SetLocalBusyStatus(uint8_t local_sap, uint8_t remote_sap,
   tLLCP_DLCB* p_dlcb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - Local SAP:0x%x, is_busy=%d", __func__, local_sap, is_busy);
+      "%s; Local SAP:0x%x, is_busy=%d", __func__, local_sap, is_busy);
 
   p_dlcb = llcp_dlc_find_dlcb_by_sap(local_sap, remote_sap);
 
@@ -1375,7 +1375,7 @@ tLLCP_STATUS LLCP_SetLocalBusyStatus(uint8_t local_sap, uint8_t remote_sap,
     }
     status = LLCP_STATUS_SUCCESS;
   } else {
-    LOG(ERROR) << StringPrintf("%s - No data link", __func__);
+    LOG(ERROR) << StringPrintf("%s; No data link", __func__);
     status = LLCP_STATUS_FAIL;
   }
 
@@ -1394,7 +1394,7 @@ tLLCP_STATUS LLCP_SetLocalBusyStatus(uint8_t local_sap, uint8_t remote_sap,
 *******************************************************************************/
 uint16_t LLCP_GetRemoteWKS(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - WKS:0x%04x", __func__,
+      << StringPrintf("%s; WKS:0x%04x", __func__,
                       (llcp_cb.lcb.link_state == LLCP_LINK_STATE_ACTIVATED)
                           ? llcp_cb.lcb.peer_wks
                           : 0);
@@ -1417,7 +1417,7 @@ uint16_t LLCP_GetRemoteWKS(void) {
 *******************************************************************************/
 uint8_t LLCP_GetRemoteLSC(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - LSC:0x%x", __func__,
+      << StringPrintf("%s; LSC:0x%x", __func__,
                       (llcp_cb.lcb.link_state == LLCP_LINK_STATE_ACTIVATED)
                           ? llcp_cb.lcb.peer_opt & (LLCP_LSC_1 | LLCP_LSC_2)
                           : 0);
@@ -1440,7 +1440,7 @@ uint8_t LLCP_GetRemoteLSC(void) {
 *******************************************************************************/
 uint8_t LLCP_GetRemoteVersion(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Version: 0x%x", __func__,
+      << StringPrintf("%s; Version: 0x%x", __func__,
                       (llcp_cb.lcb.link_state == LLCP_LINK_STATE_ACTIVATED)
                           ? llcp_cb.lcb.peer_version
                           : 0);
@@ -1473,8 +1473,8 @@ void LLCP_GetLinkMIU(uint16_t* p_local_link_miu, uint16_t* p_remote_link_miu) {
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - local_link_miu = %d, remote_link_miu = %d",
-                      __func__, *p_local_link_miu, *p_remote_link_miu);
+      << StringPrintf("%s; local_link_miu = %d, remote_link_miu = %d", __func__,
+                      *p_local_link_miu, *p_remote_link_miu);
 }
 
 /*******************************************************************************
@@ -1494,22 +1494,22 @@ tLLCP_STATUS LLCP_DiscoverService(char* p_name, tLLCP_SDP_CBACK* p_cback,
   uint8_t i;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Service Name:%s", __func__, p_name);
+      << StringPrintf("%s; Service Name:%s", __func__, p_name);
 
   if (llcp_cb.lcb.link_state != LLCP_LINK_STATE_ACTIVATED) {
-    LOG(ERROR) << StringPrintf("%s - Link is not activated", __func__);
+    LOG(ERROR) << StringPrintf("%s; Link is not activated", __func__);
     return LLCP_STATUS_FAIL;
   }
 
   if (!p_cback) {
-    LOG(ERROR) << StringPrintf("%s - Callback must be provided.", __func__);
+    LOG(ERROR) << StringPrintf("%s; Callback must be provided.", __func__);
     return LLCP_STATUS_FAIL;
   }
 
   /* if peer version is less than V1.1 then SNL is not supported */
   if ((llcp_cb.lcb.agreed_major_version == 0x01) &&
       (llcp_cb.lcb.agreed_minor_version < 0x01)) {
-    LOG(ERROR) << StringPrintf("%s - Peer doesn't support SNL", __func__);
+    LOG(ERROR) << StringPrintf("%s; Peer doesn't support SNL", __func__);
     return LLCP_STATUS_FAIL;
   }
 
@@ -1530,7 +1530,7 @@ tLLCP_STATUS LLCP_DiscoverService(char* p_name, tLLCP_SDP_CBACK* p_cback,
     }
   }
 
-  LOG(ERROR) << StringPrintf("%s - Out of resource", __func__);
+  LOG(ERROR) << StringPrintf("%s; Out of resource", __func__);
 
   return LLCP_STATUS_FAIL;
 }

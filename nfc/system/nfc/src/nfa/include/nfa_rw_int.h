@@ -95,6 +95,7 @@ enum {
   NFA_RW_OP_T2T_READ,
   NFA_RW_OP_T2T_WRITE,
   NFA_RW_OP_T2T_SECTOR_SELECT,
+  NFA_RW_OP_T2T_READ_DYN_LOCKS,
 
   /* Exclusive Type-3 tag operations */
   NFA_RW_OP_T3T_READ,
@@ -120,11 +121,12 @@ enum {
   NFA_RW_OP_I93_LOCK_DSFID,
   NFA_RW_OP_I93_GET_SYS_INFO,
   NFA_RW_OP_I93_GET_MULTI_BLOCK_STATUS,
-
+  NFA_RW_OP_I93_SET_ADDR_MODE,
 #ifdef ST21NFC
   NFA_RW_OP_CI_ATTRIB,
   NFA_RW_OP_CI_UID,
 #endif
+
   NFA_RW_OP_MAX
 };
 typedef uint8_t tNFA_RW_OP;
@@ -179,6 +181,11 @@ typedef struct {
   uint8_t sector_number;
 } tNFA_RW_OP_PARAMS_T2T_SECTOR_SELECT;
 
+/* NFA_RW_OP_T2T_READ_DYN_LOCKS params */
+typedef struct {
+  bool read_dyn_locks;
+} tNFA_RW_OP_PARAMS_T2T_READ_DYN_LOCKS;
+
 /* NFA_RW_OP_T3T_READ params */
 typedef struct {
   uint8_t num_blocks;
@@ -207,10 +214,17 @@ typedef struct {
   bool afi_present;
   uint8_t afi;
   uint8_t dsfid;
+  bool addr_mode;
   uint16_t first_block_number;
   uint16_t number_blocks;
   uint8_t* p_data;
 } tNFA_RW_OP_PARAMS_I93_CMD;
+
+#ifdef ST21NFC
+typedef struct {
+  uint8_t nfcid0[NFC_NFCID0_MAX_LEN];
+} tNFA_RW_OP_PARAMS_CI;
+#endif
 
 /* Union of params for all reader/writer operations */
 typedef union {
@@ -232,6 +246,7 @@ typedef union {
   tNFA_RW_OP_PARAMS_T2T_READ t2t_read;
   tNFA_RW_OP_PARAMS_T2T_WRITE t2t_write;
   tNFA_RW_OP_PARAMS_T2T_SECTOR_SELECT t2t_sector_select;
+  tNFA_RW_OP_PARAMS_T2T_READ_DYN_LOCKS t2t_read_dyn_locks;
 
   /* params for NFA_RW_OP_T3T_READ and NFA_RW_OP_T3T_WRITE */
   tNFA_RW_OP_PARAMS_T3T_READ t3t_read;
@@ -245,6 +260,10 @@ typedef union {
 
   /* params for ISO 15693 */
   tNFA_RW_OP_PARAMS_I93_CMD i93_cmd;
+
+#ifdef ST21NFC
+  tNFA_RW_OP_PARAMS_CI ci_param;
+#endif
 
 } tNFA_RW_OP_PARAMS;
 
@@ -294,6 +313,14 @@ typedef uint8_t tNFA_RW_NDEF_ST;
 /* NDEF DETECTed OK                                                         */
 #define NFA_RW_FL_NDEF_OK 0x40
 
+#ifdef ST21NFC
+enum {
+  NFA_RW_MIFARE_PRES_CHECK_AUTH_OFF = 0,
+  NFA_RW_MIFARE_PRES_CHECK_AUTH_TX,
+  NFA_RW_MIFARE_PRES_CHECK_AUTH_ON
+};
+#endif
+
 /* NFA RW control block */
 typedef struct {
   tNFA_RW_OP cur_op; /* Current operation */
@@ -314,6 +341,10 @@ typedef struct {
   int pres_check_iso_dep_nak_err_cnt;
   int pres_check_tag_err_count;
   bool pres_check_tag;
+
+  int mifare_pres_check_status;
+  uint8_t mifare_auth_cmd[12];
+
 #endif
 
   bool b_hard_lock;
@@ -349,6 +380,7 @@ typedef struct {
   uint8_t i93_block_size;
   uint16_t i93_num_block;
   uint8_t i93_uid[I93_UID_BYTE_LEN];
+  uint8_t i93_addr_mode;
 } tNFA_RW_CB;
 extern tNFA_RW_CB nfa_rw_cb;
 
@@ -371,5 +403,10 @@ extern bool nfa_rw_handle_event(NFC_HDR* p_msg);
 
 extern void nfa_rw_free_ndef_rx_buf(void);
 extern void nfa_rw_sys_disable(void);
+
+#ifdef ST21NFC
+extern void nfa_rw_check_mifare_data(NFC_HDR* p_data);
+extern void nfa_rw_set_mifare_deactivated();
+#endif
 
 #endif /* NFA_DM_INT_H */

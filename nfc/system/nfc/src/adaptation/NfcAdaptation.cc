@@ -37,7 +37,10 @@
 #include "nfc_int.h"
 
 #ifndef VENDOR_BUILD_FOR_FACTORY
-using android::OK;
+using ::android::wp;
+using ::android::hardware::hidl_death_recipient;
+using ::android::hidl::base::V1_0::IBase;
+
 using android::sp;
 using android::status_t;
 #endif
@@ -64,7 +67,9 @@ extern bool nfc_debug_enabled;
 
 extern void GKI_shutdown();
 extern void verify_stack_non_volatile_store();
+#ifndef ST21NFC
 extern void delete_stack_non_volatile_store(bool forceDelete);
+#endif
 
 NfcAdaptation* NfcAdaptation::mpInstance = nullptr;
 ThreadMutex NfcAdaptation::sLock;
@@ -98,17 +103,14 @@ void initializeGlobalDebugEnabledFlag() {
   nfc_debug_enabled =
       (NfcConfig::getUnsigned(NAME_NFC_DEBUG_ENABLED, 0) != 0) ? true : false;
 
-  char valueStr[PROPERTY_VALUE_MAX] = {0};
-  int len = property_get("nfc.debug_enabled", valueStr, "");
-  if (len > 0) {
-    // let Android property override .conf variable
-    unsigned debug_enabled = 0;
-    sscanf(valueStr, "%u", &debug_enabled);
-    nfc_debug_enabled = (debug_enabled == 0) ? false : true;
-  }
+#ifndef VENDOR_BUILD_FOR_FACTORY
+  bool debug_enabled = property_get_bool("persist.nfc.debug_enabled", false);
+
+  nfc_debug_enabled = (nfc_debug_enabled || debug_enabled);
+#endif
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s: level=%u", __func__, nfc_debug_enabled);
+      << StringPrintf("%s; level=%u", __func__, nfc_debug_enabled);
 }
 }  // namespace
 
@@ -144,7 +146,40 @@ class NfcClientCallback : public INfcClientCallback {
   tHAL_NFC_CBACK* mEventCallback;
   tHAL_NFC_DATA_CBACK* mDataCallback;
 };
+
+class NfcHalDeathRecipient : public hidl_death_recipient {
+ public:
+  android::sp<android::hardware::nfc::V1_0::INfc> mNfcDeathHal;
+  NfcHalDeathRecipient(android::sp<android::hardware::nfc::V1_0::INfc>& mHal) {
+    mNfcDeathHal = mHal;
+  }
+
+  virtual void serviceDied(
+      uint64_t /* cookie */,
+      const wp<::android::hidl::base::V1_0::IBase>& /* who */) {
+    ALOGE(
+        "NfcHalDeathRecipient::serviceDied - Nfc-Hal service died. Killing "
+        "NfcService");
+    if (mNfcDeathHal) {
+      mNfcDeathHal->unlinkToDeath(this);
+    }
+    mNfcDeathHal = NULL;
+    abort();
+  }
+  void finalize() {
+    if (mNfcDeathHal) {
+      mNfcDeathHal->unlinkToDeath(this);
+    } else {
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << StringPrintf("%s; mNfcDeathHal is not set", __func__);
+    }
+
+    ALOGI("NfcHalDeathRecipient::destructor - NfcService");
+    mNfcDeathHal = NULL;
+  }
+};
 #endif
+
 /*******************************************************************************
 **
 ** Function:    NfcAdaptation::NfcAdaptation()
@@ -278,7 +313,6 @@ void NfcAdaptation::GetVendorConfigs(
 **
 *******************************************************************************/
 void NfcAdaptation::Initialize() {
-  const char* func = "NfcAdaptation::Initialize";
   const char* argv[] = {"libnfc_nci"};
   // Init log tag
   base::CommandLine::Init(1, argv);
@@ -288,10 +322,10 @@ void NfcAdaptation::Initialize() {
 
   initializeGlobalDebugEnabledFlag();
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
 #ifdef ST21NFC
-  LOG(INFO) << StringPrintf("%s: ver=%s nfa=%s st=110-20200817-20W34p0", func,
-                            "AndroidQ", "ST");
+  LOG(INFO) << StringPrintf("%s; ver=%s nfa=%s st=120-20220402-22W12p1",
+                            __func__, "AndroidQ", "ST");
 #endif
 
   nfc_storage_path = NfcConfig::getString(NAME_NFA_STORAGE, "/data/nfc");
@@ -311,16 +345,16 @@ void NfcAdaptation::Initialize() {
   if (NfcConfig::hasKey(NAME_NFA_MAX_EE_SUPPORTED)) {
     nfa_ee_max_ee_cfg = NfcConfig::getUnsigned(NAME_NFA_MAX_EE_SUPPORTED);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: Overriding NFA_EE_MAX_EE_SUPPORTED to use %d",
-                        func, nfa_ee_max_ee_cfg);
+        << StringPrintf("%s; Overriding NFA_EE_MAX_EE_SUPPORTED to use %d",
+                        __func__, nfa_ee_max_ee_cfg);
   }
 
   if (NfcConfig::hasKey(NAME_NFA_POLL_BAIL_OUT_MODE)) {
     nfa_poll_bail_out_mode =
         NfcConfig::getUnsigned(NAME_NFA_POLL_BAIL_OUT_MODE);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: Overriding NFA_POLL_BAIL_OUT_MODE to use %d", func,
-                        nfa_poll_bail_out_mode);
+        << StringPrintf("%s; Overriding NFA_POLL_BAIL_OUT_MODE to use %d",
+                        __func__, nfa_poll_bail_out_mode);
   }
 
   if (NfcConfig::hasKey(NAME_NFA_PROPRIETARY_CFG)) {
@@ -353,14 +387,16 @@ void NfcAdaptation::Initialize() {
     nfa_hci_cfg.p_whitelist = &host_whitelist[0];
   }
 
+#ifndef ST21NFC
   verify_stack_non_volatile_store();
   if (NfcConfig::hasKey(NAME_PRESERVE_STORAGE) &&
       NfcConfig::getUnsigned(NAME_PRESERVE_STORAGE) == 1) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: preserve stack NV store", __func__);
+        << StringPrintf("%s; preserve stack NV store", __func__);
   } else {
     delete_stack_non_volatile_store(FALSE);
   }
+#endif
 
   GKI_init();
   GKI_enable();
@@ -374,7 +410,7 @@ void NfcAdaptation::Initialize() {
   }
 
   debug_nfcsnoop_init();
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
 }
 
 /*******************************************************************************
@@ -387,15 +423,17 @@ void NfcAdaptation::Initialize() {
 **
 *******************************************************************************/
 void NfcAdaptation::Finalize() {
-  const char* func = "NfcAdaptation::Finalize";
   AutoThreadMutex a(sLock);
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
   GKI_shutdown();
 
   NfcConfig::clear();
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", func);
+#ifndef VENDOR_BUILD_FOR_FACTORY
+  mNfcHalDeathRecipient->finalize();
+#endif  // VENDOR_BUILD_FOR_FACTORY
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
   delete this;
 }
 
@@ -421,6 +459,9 @@ void NfcAdaptation::DeviceShutdown() {
     mHal_1_2->closeForPowerOffCase();
   } else if (mHal_1_1 != nullptr) {
     mHal_1_1->closeForPowerOffCase();
+  }
+  if (mHal) {
+    mHal->unlinkToDeath(mNfcHalDeathRecipient);
   }
 #else
 // TODO
@@ -459,10 +500,8 @@ void NfcAdaptation::signal() { mCondVar.signal(); }
 **
 *******************************************************************************/
 uint32_t NfcAdaptation::NFCA_TASK(__attribute__((unused)) uint32_t arg) {
-  const char* func = "NfcAdaptation::NFCA_TASK";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
   GKI_run(nullptr);
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", func);
   return 0;
 }
 
@@ -476,8 +515,7 @@ uint32_t NfcAdaptation::NFCA_TASK(__attribute__((unused)) uint32_t arg) {
 **
 *******************************************************************************/
 uint32_t NfcAdaptation::Thread(__attribute__((unused)) uint32_t arg) {
-  const char* func = "NfcAdaptation::Thread";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
 
   {
     ThreadCondVar CondVar;
@@ -490,7 +528,6 @@ uint32_t NfcAdaptation::Thread(__attribute__((unused)) uint32_t arg) {
   NfcAdaptation::GetInstance().signal();
 
   GKI_exit_task(GKI_get_taskid());
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", func);
   return 0;
 }
 
@@ -515,8 +552,6 @@ tHAL_NFC_ENTRY* NfcAdaptation::GetHalEntryFuncs() { return &mHalEntryFuncs; }
 **
 *******************************************************************************/
 void NfcAdaptation::InitializeHalDeviceContext() {
-  const char* func = "NfcAdaptation::InitializeHalDeviceContext";
-
   mHalEntryFuncs.initialize = HalInitialize;
   mHalEntryFuncs.terminate = HalTerminate;
   mHalEntryFuncs.open = HalOpen;
@@ -527,24 +562,31 @@ void NfcAdaptation::InitializeHalDeviceContext() {
   mHalEntryFuncs.control_granted = HalControlGranted;
   mHalEntryFuncs.power_cycle = HalPowerCycle;
   mHalEntryFuncs.get_max_ee = HalGetMaxNfcee;
+
 #ifndef VENDOR_BUILD_FOR_FACTORY
-  LOG(INFO) << StringPrintf("%s: INfc::getService()", func);
+  LOG(INFO) << StringPrintf("%s; INfc::getService()", __func__);
   mHal = mHal_1_1 = mHal_1_2 = INfcV1_2::getService();
   if (mHal_1_2 == nullptr) {
-    LOG(INFO) << StringPrintf("%s: INfc::getService() no HAL 1.2 found", func);
+    LOG(INFO) << StringPrintf("%s; INfc::getService() no HAL 1.2 found",
+                              __func__);
     mHal = mHal_1_1 = INfcV1_1::getService();
     if (mHal_1_1 == nullptr) {
-      LOG(INFO) << StringPrintf("%s: INfc::getService() no HAL 1.1 found",
-                                func);
+      LOG(INFO) << StringPrintf("%s; INfc::getService() no HAL 1.1 found",
+                                __func__);
       mHal = INfc::getService();
     }
   }
   LOG_FATAL_IF(mHal == nullptr, "Failed to retrieve the NFC HAL!");
-  LOG(INFO) << StringPrintf("%s: INfc::getService() returned %p (%s)", func,
+  LOG(INFO) << StringPrintf("%s; INfc::getService() returned %p (%s)", __func__,
                             mHal.get(),
                             (mHal->isRemote() ? "remote" : "local"));
+
+  if (mHal) {
+    mNfcHalDeathRecipient = new NfcHalDeathRecipient(mHal);
+    mHal->linkToDeath(mNfcHalDeathRecipient, 0);
+  }
 #else
-    LOG(INFO) << StringPrintf("%s: Direct access to HAL", func);
+    LOG(INFO) << StringPrintf("%s; Direct access to HAL", __func__);
 #endif
 }
 
@@ -559,8 +601,7 @@ void NfcAdaptation::InitializeHalDeviceContext() {
 **
 *******************************************************************************/
 void NfcAdaptation::HalInitialize() {
-  const char* func = "NfcAdaptation::HalInitialize";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 }
 
 /*******************************************************************************
@@ -574,8 +615,7 @@ void NfcAdaptation::HalInitialize() {
 **
 *******************************************************************************/
 void NfcAdaptation::HalTerminate() {
-  const char* func = "NfcAdaptation::HalTerminate";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 }
 
 /*******************************************************************************
@@ -594,8 +634,7 @@ extern int StNfc_hal_open(tHAL_NFC_CBACK* p_cback,
 
 void NfcAdaptation::HalOpen(tHAL_NFC_CBACK* p_hal_cback,
                             tHAL_NFC_DATA_CBACK* p_data_cback) {
-  const char* func = "NfcAdaptation::HalOpen";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   mCallback = new NfcClientCallback(p_hal_cback, p_data_cback);
   if (mHal_1_1 != nullptr) {
@@ -606,7 +645,7 @@ void NfcAdaptation::HalOpen(tHAL_NFC_CBACK* p_hal_cback,
 #else
     int ret = StNfc_hal_open(p_hal_cback, p_data_cback);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - open: %d", func, ret);
+        << StringPrintf("%s - open: %d", __func__, ret);
 #endif
 }
 
@@ -624,14 +663,13 @@ extern int StNfc_hal_close(int nfc_mode);
 #endif
 
 void NfcAdaptation::HalClose() {
-  const char* func = "NfcAdaptation::HalClose";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   mHal->close();
 #else
     int ret = StNfc_hal_close(0x0);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - close: %d", func, ret);
+        << StringPrintf("%s - close: %d", __func__, ret);
 #endif
 }
 
@@ -647,14 +685,14 @@ void NfcAdaptation::HalClose() {
 *******************************************************************************/
 void NfcAdaptation::HalDeviceContextCallback(nfc_event_t event,
                                              nfc_status_t event_status) {
-  const char* func = "NfcAdaptation::HalDeviceContextCallback";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: event=%u", func, event);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; event=%u", __func__, event);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (mHalCallback) mHalCallback(event, (tHAL_NFC_STATUS)event_status);
 #else
     // not used
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: event_status=%u", func, event_status);
+        << StringPrintf("%s; event_status=%u", __func__, event_status);
 #endif
 }
 
@@ -670,15 +708,14 @@ void NfcAdaptation::HalDeviceContextCallback(nfc_event_t event,
 *******************************************************************************/
 void NfcAdaptation::HalDeviceContextDataCallback(uint16_t data_len,
                                                  uint8_t* p_data) {
-  const char* func = "NfcAdaptation::HalDeviceContextDataCallback";
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s: len=%u", func, data_len);
+      << StringPrintf("%s; len=%u", __func__, data_len);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (mHalDataCallback) mHalDataCallback(data_len, p_data);
 #else
     // not used
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: p_data=%p", func, p_data);
+        << StringPrintf("%s; p_data=%p", __func__, p_data);
 #endif
 }
 
@@ -696,8 +733,7 @@ extern int StNfc_hal_write(uint16_t data_len, const uint8_t* p_data);
 #endif
 
 void NfcAdaptation::HalWrite(uint16_t data_len, uint8_t* p_data) {
-  const char* func = "NfcAdaptation::HalWrite";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   ::android::hardware::nfc::V1_0::NfcData data;
   data.setToExternal(p_data, data_len);
@@ -705,7 +741,7 @@ void NfcAdaptation::HalWrite(uint16_t data_len, uint8_t* p_data) {
 #else
     int ret = StNfc_hal_write(data_len, p_data);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - write: %d", func, ret);
+        << StringPrintf("%s - write: %d", __func__, ret);
 #endif
 }
 
@@ -725,8 +761,7 @@ extern int StNfc_hal_core_initialized(uint8_t* p_core_init_rsp_params);
 
 void NfcAdaptation::HalCoreInitialized(uint16_t data_len,
                                        uint8_t* p_core_init_rsp_params) {
-  const char* func = "NfcAdaptation::HalCoreInitialized";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   hidl_vec<uint8_t> data;
   data.setToExternal(p_core_init_rsp_params, data_len);
@@ -735,7 +770,7 @@ void NfcAdaptation::HalCoreInitialized(uint16_t data_len,
 #else
     int ret = StNfc_hal_core_initialized(p_core_init_rsp_params);
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - core_init: %d(%d)", func, ret, data_len);
+        << StringPrintf("%s - core_init: %d(%d)", __func__, ret, data_len);
 #endif
 }
 
@@ -759,15 +794,14 @@ extern int StNfc_hal_pre_discover();
 #endif
 
 bool NfcAdaptation::HalPrediscover() {
-  const char* func = "NfcAdaptation::HalPrediscover";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
   bool retval = FALSE;
 #ifndef VENDOR_BUILD_FOR_FACTORY
   mHal->prediscover();
 #else
     int ret = StNfc_hal_pre_discover();
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - prediscover: %d", func, ret);
+        << StringPrintf("%s - prediscover: %d", __func__, ret);
 #endif
   return retval;
 }
@@ -790,14 +824,13 @@ extern int StNfc_hal_control_granted();
 #endif
 
 void NfcAdaptation::HalControlGranted() {
-  const char* func = "NfcAdaptation::HalControlGranted";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   mHal->controlGranted();
 #else
     int ret = StNfc_hal_control_granted();
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - control_grated: %d", func, ret);
+        << StringPrintf("%s - control_granted: %d", __func__, ret);
 #endif
 }
 
@@ -815,14 +848,13 @@ extern int StNfc_hal_power_cycle();
 #endif
 
 void NfcAdaptation::HalPowerCycle() {
-  const char* func = "NfcAdaptation::HalPowerCycle";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   mHal->powerCycle();
 #else
     int ret = StNfc_hal_power_cycle();
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - power_cycle %d", func, ret);
+        << StringPrintf("%s - power_cycle %d", __func__, ret);
 #endif
 }
 
@@ -836,8 +868,7 @@ void NfcAdaptation::HalPowerCycle() {
 **
 *******************************************************************************/
 uint8_t NfcAdaptation::HalGetMaxNfcee() {
-  const char* func = "NfcAdaptation::HalPowerCycle";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 
   return nfa_ee_max_ee_cfg;
 }
@@ -852,21 +883,22 @@ uint8_t NfcAdaptation::HalGetMaxNfcee() {
 **
 *******************************************************************************/
 bool NfcAdaptation::DownloadFirmware() {
-  const char* func = "NfcAdaptation::DownloadFirmware";
   isDownloadFirmwareCompleted = false;
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", __func__);
   HalInitialize();
 
   mHalOpenCompletedEvent.lock();
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: try open HAL", func);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; try open HAL", __func__);
   HalOpen(HalDownloadFirmwareCallback, HalDownloadFirmwareDataCallback);
   mHalOpenCompletedEvent.wait();
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: try close HAL", func);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; try close HAL", __func__);
   HalClose();
 
   HalTerminate();
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", func);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
 
   return isDownloadFirmwareCompleted;
 }
@@ -883,20 +915,19 @@ bool NfcAdaptation::DownloadFirmware() {
 void NfcAdaptation::HalDownloadFirmwareCallback(nfc_event_t event,
                                                 __attribute__((unused))
                                                 nfc_status_t event_status) {
-  const char* func = "NfcAdaptation::HalDownloadFirmwareCallback";
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s: event=0x%X", func, event);
+      << StringPrintf("%s; event=0x%X", __func__, event);
   switch (event) {
     case HAL_NFC_OPEN_CPLT_EVT: {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: HAL_NFC_OPEN_CPLT_EVT", func);
+          << StringPrintf("%s; HAL_NFC_OPEN_CPLT_EVT", __func__);
       if (event_status == HAL_NFC_STATUS_OK) isDownloadFirmwareCompleted = true;
       mHalOpenCompletedEvent.signal();
       break;
     }
     case HAL_NFC_CLOSE_CPLT_EVT: {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: HAL_NFC_CLOSE_CPLT_EVT", func);
+          << StringPrintf("%s; HAL_NFC_CLOSE_CPLT_EVT", __func__);
       break;
     }
   }
