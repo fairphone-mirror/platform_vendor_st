@@ -561,6 +561,9 @@ typedef struct {
 #ifdef ST21NFC
   uint8_t manu_specific_info[40];
   bool custom_config;
+  tNFC_DEACT_TYPE listen_deact_cmd_type;
+  bool is_already_disc;
+  bool is_nfc_secure;
 #endif
   uint8_t deactivate_cmd_retry_count; /*number of times the deactivation cmd
                                          sent in case of error scenerio */
@@ -699,6 +702,7 @@ bool nfa_dm_is_p2p_paused(void);
 
 #ifdef ST21NFC
 void nfa_dm_get_tech_route_block(uint8_t* listen_techmask, bool* enable);
+bool nfa_dm_get_nfc_secure();
 #endif
 
 #if (NFC_NFCEE_INCLUDED == FALSE)

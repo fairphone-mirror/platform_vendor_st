@@ -199,7 +199,8 @@ extern struct st_mt_state {
   // following data is managed by the st_mt_glue.c file.
   // save the callbacks pointers registered by startmode.
   void (*reader_cb)(enum rdr_ntf_type t, enum rdr_ntf_data d, int uidlen,
-                    uint8_t *uid, uint8_t discotype, uint8_t datarate);
+                    uint8_t *uid, uint8_t discotype, uint8_t proto,
+                    uint8_t datarate);
   void (*p2p_cb)(enum p2p_ntf_type t, uint8_t discotype, uint8_t datarate,
                  uint8_t role);
   void (*ce_cb)();
@@ -280,7 +281,7 @@ int st_mt_glue_resetmode();  // go to idle, whatever mode was started
 int st_mt_glue_startmode(  // ret value: 0 = success, 1: fail.
     int polling_period,    // use 0 for default.
     void (*reader_cb)(enum rdr_ntf_type t, enum rdr_ntf_data d, int uidlen,
-                      uint8_t *uid, uint8_t discotype,
+                      uint8_t *uid, uint8_t discotype, uint8_t proto,
                       uint8_t datarate),  // if ! NULL, starts reader mode and
                                           // calls this cb when notification of
                                           // tag (connect /disconnect /failure)
@@ -299,6 +300,10 @@ int st_mt_glue_ndef_write(
 int st_mt_glue_ndef_read(
     struct ndef_msg *msg);  // returns the 1st record found.
 
+// Exchange data with card (when connected)
+int st_mt_glue_raw_transceive(uint8_t *bufSend, size_t bufSendLen,
+                              uint8_t *bufRecv, size_t *bufRecvLen);
+
 // the following commands can only be run if no mode (reader, CE, etc) was
 // started.
 int st_mt_glue_test_swp(int swpnr);  // returns 0 on SWP success, 1 on SWP
@@ -313,5 +318,19 @@ int st_mt_glue_test_antenna_DIAG_MEAS(
     uint16_t *rfo1_phase, uint16_t *rfo2_ampl, uint16_t *rfo2_phase,
     uint8_t *vddrf, uint8_t rege,
     int nrloops);  // measures responses in the antenna in different modes
+
+int st_mt_glue_getClfInfo(char *fw, char *hw, char *usn,
+                          char *pid);   // read CLF info
+int st_mt_glue_getEseCPLC(char *cplc);  // read CPLC
+
+/* APDU gate management for vicc mode */
+int st_mt_glue_apduGateOpen();
+int st_mt_glue_apduGateClose();
+int st_mt_glue_apduGateGetAtr(size_t *atrlen, uint8_t *atr);
+int st_mt_glue_apduGateTransmit(size_t capdulen, uint8_t *capdu,
+                                size_t *rapdulen, uint8_t *rapdu);
+
+/* eVNA test */
+int st_mt_glue_eVNA(uint32_t *f);
 
 #endif  // _ST_MTKTOOLS_H

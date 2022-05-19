@@ -141,15 +141,14 @@ bool nfa_dm_ndef_reg_hdlr(tNFA_DM_MSG* p_data) {
   if (p_reg_info->tnf == NFA_TNF_DEFAULT) {
     /* check if default handler is already registered */
     if (p_cb->p_ndef_handler[NFA_NDEF_DEFAULT_HANDLER_IDX]) {
-      LOG(WARNING) << StringPrintf("%s - Default NDEF handler being changed.",
+      LOG(WARNING) << StringPrintf("%s; Default NDEF handler being changed.",
                                    __func__);
 
       /* Free old registration info */
       nfa_dm_ndef_dereg_hdlr_by_handle(
           (tNFA_HANDLE)NFA_NDEF_DEFAULT_HANDLER_IDX);
     }
-    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Default NDEF handler successfully registered.", __func__);
+
     hdlr_idx = NFA_NDEF_DEFAULT_HANDLER_IDX;
   }
   /* Get available entry in ndef_handler table, and check if requested type is
@@ -179,7 +178,7 @@ bool nfa_dm_ndef_reg_hdlr(tNFA_DM_MSG* p_data) {
     ndef_register.status = NFA_STATUS_OK;
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - NDEF handler successfully registered. Handle=0x%08x", __func__,
+        "%s; NDEF handler successfully registered. Handle=0x%08x", __func__,
         p_reg_info->ndef_type_handle);
     tNFA_NDEF_EVT_DATA nfa_ndef_evt_data;
     nfa_ndef_evt_data.ndef_reg = ndef_register;
@@ -190,7 +189,7 @@ bool nfa_dm_ndef_reg_hdlr(tNFA_DM_MSG* p_data) {
     return false;
   } else {
     /* Error */
-    LOG(ERROR) << StringPrintf("%s - NDEF handler failed to register.",
+    LOG(ERROR) << StringPrintf("%s; NDEF handler failed to register.",
                                __func__);
     ndef_register.ndef_type_handle = NFA_HANDLE_INVALID;
     ndef_register.status = NFA_STATUS_FAILED;
@@ -221,7 +220,7 @@ bool nfa_dm_ndef_dereg_hdlr(tNFA_DM_MSG* p_data) {
       ((p_dereginfo->ndef_type_handle & NFA_HANDLE_MASK) >=
        NFA_NDEF_MAX_HANDLERS)) {
     LOG(ERROR) << StringPrintf(
-        "%s - Invalid handle for NDEF type handler: 0x%08x", __func__,
+        "%s; Invalid handle for NDEF type handler: 0x%08x", __func__,
         p_dereginfo->ndef_type_handle);
   } else {
     nfa_dm_ndef_dereg_hdlr_by_handle(p_dereginfo->ndef_type_handle);
@@ -258,6 +257,11 @@ tNFA_DM_API_REG_NDEF_HDLR* nfa_dm_ndef_find_next_handler(
   for (; i < NFA_NDEF_MAX_HANDLERS; i++) {
     /* Check if TNF matches */
     if ((p_cb->p_ndef_handler[i]) && (p_cb->p_ndef_handler[i]->tnf == tnf)) {
+#ifdef ST21NFC
+      if (p_type_name == nullptr) {
+        break;
+      }
+#endif
       /* TNF matches. */
       /* If handler is for a specific URI type, check if type is WKT URI, */
       /* and that the URI prefix abrieviation for this handler matches */
@@ -273,8 +277,9 @@ tNFA_DM_API_REG_NDEF_HDLR* nfa_dm_ndef_find_next_handler(
             /* If absolute URI, then compare URI for match (skip over uri_id in
              * ndef payload) */
             if ((p_cb->p_ndef_handler[i]->uri_id != NFA_NDEF_URI_ID_ABSOLUTE) ||
-                (memcmp(&p_payload[1], p_cb->p_ndef_handler[i]->name,
-                        p_cb->p_ndef_handler[i]->name_len) == 0)) {
+                ((payload_len > p_cb->p_ndef_handler[i]->name_len) &&
+                 (memcmp(&p_payload[1], p_cb->p_ndef_handler[i]->name,
+                         p_cb->p_ndef_handler[i]->name_len) == 0))) {
               /* Handler found. */
               break;
             }
@@ -287,6 +292,9 @@ tNFA_DM_API_REG_NDEF_HDLR* nfa_dm_ndef_find_next_handler(
             /* Handler is absolute URI but NDEF is using prefix abrieviation.
              * Compare URI prefix */
             if ((p_payload[0] < NFA_DM_NDEF_WKT_URI_STR_TBL_SIZE) &&
+                strlen(
+                    (const char*)nfa_dm_ndef_wkt_uri_str_tbl[p_payload[0]]) >=
+                    p_cb->p_ndef_handler[i]->name_len &&
                 (memcmp(p_cb->p_ndef_handler[i]->name,
                         (char*)nfa_dm_ndef_wkt_uri_str_tbl[p_payload[0]],
                         p_cb->p_ndef_handler[i]->name_len) == 0)) {
@@ -303,6 +311,8 @@ tNFA_DM_API_REG_NDEF_HDLR* nfa_dm_ndef_find_next_handler(
              * URI. Compare URI prefix */
             if ((p_cb->p_ndef_handler[i]->uri_id <
                  NFA_DM_NDEF_WKT_URI_STR_TBL_SIZE) &&
+                payload_len > strlen((const char*)nfa_dm_ndef_wkt_uri_str_tbl
+                                         [p_cb->p_ndef_handler[i]->uri_id]) &&
                 (memcmp(&p_payload[1],
                         nfa_dm_ndef_wkt_uri_str_tbl[p_cb->p_ndef_handler[i]
                                                         ->uri_id],
@@ -375,8 +385,8 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
   uint8_t rec_count = 0;
   bool record_handled, entire_message_handled;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "nfa_dm_ndef_handle_message status=%i, len=%i", status, len);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; status=%i, len=%i", __func__, status, len);
 
   if (status != NFA_STATUS_OK) {
     /* If problem reading NDEF message, then exit (no action required) */
@@ -403,7 +413,7 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
     p_handler = p_cb->p_ndef_handler[NFA_NDEF_DEFAULT_HANDLER_IDX];
     if (p_handler != nullptr) {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - Notifying default handler of zero-length NDEF message...",
+          "%s; Notifying default handler of zero-length NDEF message...",
           __func__);
       ndef_data.ndef_type_handle = p_handler->ndef_type_handle;
       ndef_data.p_data = nullptr; /* Start of record */
@@ -415,11 +425,33 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
     return;
   }
 
+#ifdef ST21NFC_DTA
+  /* TODO: remove when TR13.0 is published (CR656 & CR657 implemented in
+   * testers) */
+  if (appl_dta_mode_flag) {
+    p_handler = p_cb->p_ndef_handler[NFA_NDEF_DEFAULT_HANDLER_IDX];
+    if (p_handler != nullptr) {
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << StringPrintf("Using default handler...");
+      ndef_data.ndef_type_handle = p_handler->ndef_type_handle;
+      ndef_data.p_data = p_msg_buf;
+      ndef_data.len = len;
+      tNFA_NDEF_EVT_DATA nfa_ndef_evt_data;
+      nfa_ndef_evt_data.ndef_data = ndef_data;
+      (*p_handler->p_ndef_cback)(NFA_NDEF_DATA_EVT, &nfa_ndef_evt_data);
+      /* Notify NDEF type handler */
+      ndef_data.ndef_type_handle = p_handler->ndef_type_handle;
+      ndef_data.p_data = p_msg_buf; /* Start of NDEF message */
+      ndef_data.len = len;
+    }
+    return;
+  }
+#endif
   /* Validate the NDEF message */
   ndef_status = NDEF_MsgValidate(p_msg_buf, len, true);
   if (ndef_status != NDEF_OK) {
     LOG(ERROR) << StringPrintf(
-        "%s - Received invalid NDEF message. NDEF status=0x%x", __func__,
+        "%s; Received invalid NDEF message. NDEF status=0x%x", __func__,
         ndef_status);
     return;
   }
@@ -441,7 +473,6 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
   while (p_rec != nullptr) {
     /* Get record type */
     p_type = NDEF_RecGetType(p_rec, &tnf, &type_len);
-
     /* Indicate record not handled yet */
     record_handled = false;
 
@@ -451,12 +482,13 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
     /* Find first handler for this type */
     p_handler = nfa_dm_ndef_find_next_handler(nullptr, tnf, p_type, type_len,
                                               p_payload, payload_len);
+
     if (p_handler == nullptr) {
       /* Not a registered NDEF type. Use default handler */
       p_handler = p_cb->p_ndef_handler[NFA_NDEF_DEFAULT_HANDLER_IDX];
       if (p_handler != nullptr) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - No handler found. Using default handler...", __func__);
+            "%s; No handler found. Using default handler...", __func__);
       }
     }
 
@@ -472,7 +504,7 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
 
       /* Get pointer to record payload */
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - Calling ndef type handler (%x)", __func__,
+          << StringPrintf("%s; Calling ndef type handler (%x)", __func__,
                           p_handler->ndef_type_handle);
 
       ndef_data.ndef_type_handle = p_handler->ndef_type_handle;
@@ -540,7 +572,7 @@ void nfa_dm_ndef_handle_message(tNFA_STATUS status, uint8_t* p_msg_buf,
      * if no default handler was register) */
     if ((!record_handled) && (!entire_message_handled)) {
       /* Unregistered NDEF record type; no default handler */
-      LOG(WARNING) << StringPrintf("%s - Unhandled NDEF record (#%i)", __func__,
+      LOG(WARNING) << StringPrintf("%s; Unhandled NDEF record (#%i)", __func__,
                                    rec_count);
     }
 

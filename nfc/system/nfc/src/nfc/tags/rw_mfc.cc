@@ -22,6 +22,7 @@
  ******************************************************************************/
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
 #include <string.h>
 #include "bt_types.h"
 #include "nfc_target.h"
@@ -467,10 +468,7 @@ static tNFC_STATUS rw_mfc_writeBlock(int block) {
 
     if (p_mfc->work_offset == p_mfc->ndef_length) {
       UINT8_TO_BE_STREAM(p, 0xFE);
-      index = index + 1;
-    }
-
-    if (p_mfc->work_offset > p_mfc->ndef_length) {
+    } else if (p_mfc->work_offset > p_mfc->ndef_length) {
       UINT8_TO_BE_STREAM(p, 0x00);
     } else {
       UINT8_TO_BE_STREAM(p, p_mfc->p_ndef_buffer[p_mfc->work_offset]);
@@ -594,7 +592,7 @@ static void rw_mfc_handle_write_op() {
  **
  *****************************************************************************/
 tNFC_STATUS RW_MfcDetectNDef(void) {
-  LOG(ERROR) << __func__;
+  DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 #ifdef ST21NFC
   return rw_MfcCheckMad();
 #else
@@ -697,6 +695,84 @@ void rw_mfc_process_timeout(TIMER_LIST_ENT* p_tle) {
   }
 }
 
+#ifdef ST21NFC
+
+/*******************************************************************************
+ **
+ ** Function         RW_MfcPresenceCheck
+ **
+ ** Description      Handles alternative presence check
+ **
+ ** Returns          none
+ **
+ *******************************************************************************/
+tNFC_STATUS RW_MfcPresenceCheck(uint8_t* p_auth_cmd) {
+  tRW_MFC_CB* p_mfc = &rw_cb.tcb.mfc;
+  tNFC_STATUS success = NFC_STATUS_OK;
+  NFC_HDR* mfcbuf;
+  uint8_t* p;
+
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s ", __func__);
+
+  if (p_mfc->state != RW_MFC_STATE_IDLE) {
+    return NFC_STATUS_BUSY;
+  }
+
+  p_mfc->state = RW_MFC_STATE_PRESENCE_CHECK;
+  mfcbuf = (NFC_HDR*)GKI_getpoolbuf(NFC_RW_POOL_ID);
+
+  if (!mfcbuf) {
+    LOG(ERROR) << __func__ << "; Cannot allocate buffer";
+    return NFC_STATUS_REJECTED;
+  }
+
+  mfcbuf->offset = NCI_MSG_OFFSET_SIZE + NCI_DATA_HDR_SIZE;
+  p = (uint8_t*)(mfcbuf + 1) + mfcbuf->offset;
+
+  mfcbuf->len = 12;
+  memcpy(p, p_auth_cmd, mfcbuf->len);
+
+  if (!rw_mfc_send_to_lower(mfcbuf)) {
+    return NFC_STATUS_REJECTED;
+  }
+
+  return success;
+}
+
+/*******************************************************************************
+ **
+ ** Function         rw_mfc_handle_pres_check_rsp
+ **
+ ** Description      Handle Presence check.
+ **
+ ** Returns          none
+ **
+ *******************************************************************************/
+static void rw_mfc_handle_pres_check_rsp(uint8_t* p_data) {
+  tRW_MFC_CB* p_mfc = &rw_cb.tcb.mfc;
+  NFC_HDR* mfc_data;
+  uint8_t* p;
+  tRW_DATA pres_check_data;
+  tNFC_STATUS status = NFC_STATUS_FAILED;
+
+  p_mfc->state = RW_MFC_STATE_IDLE;
+
+  mfc_data = (NFC_HDR*)p_data;
+  /* Assume the data is just the response byte sequence */
+  p = (uint8_t*)(mfc_data + 1) + mfc_data->offset;
+
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; status = 0x%02X", __func__, p[0]);
+
+  if (p[0] == 0x00) {
+    status = NFC_STATUS_OK;
+  }
+
+  pres_check_data.raw_frame.status = status;
+  (*(rw_cb.p_cback))(RW_MFC_PRES_CHECK_EVT, &pres_check_data);
+}
+#endif
+
 /*******************************************************************************
  **
  ** Function         rw_mfc_conn_cback
@@ -710,12 +786,16 @@ static void rw_mfc_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
                               tNFC_CONN* p_data) {
   tRW_MFC_CB* p_mfc = &rw_cb.tcb.mfc;
   tRW_READ_DATA evt_data;
-  NFC_HDR* mfc_data = {};
-  uint8_t* p;
+  NFC_HDR* mfc_data = nullptr;
   tRW_DATA rw_data;
 
+  if (!p_data) {
+    LOG(ERROR) << __func__ << "Invalid p_data";
+    return;
+  }
+
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s conn_id=%i, evt=0x%x", __func__, conn_id, event);
+      << StringPrintf("%s; conn_id=%i, evt=0x%x", __func__, conn_id, event);
   /* Only handle static conn_id */
   if (conn_id != NFC_RF_CONN_ID) {
     LOG(ERROR) << __func__ << " Not static connection id =" << conn_id;
@@ -739,7 +819,7 @@ static void rw_mfc_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
 
       p_mfc->state = RW_MFC_STATE_NOT_ACTIVATED;
       NFC_SetStaticRfCback(NULL);
-      break;
+      return;
 
     case NFC_DATA_CEVT:
       if ((p_data != NULL) && (p_data->data.status == NFC_STATUS_OK)) {
@@ -749,17 +829,22 @@ static void rw_mfc_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
       /* Data event with error status...fall through to NFC_ERROR_CEVT case */
       FALLTHROUGH_INTENDED;
     case NFC_ERROR_CEVT:
-
+#ifdef ST21NFC
+      if ((p_mfc->state == RW_MFC_STATE_PRESENCE_CHECK) &&
+          (event == NFC_ERROR_CEVT)) {
+        p_mfc->state = RW_MFC_STATE_IDLE;
+        evt_data.status = (tNFC_STATUS)(*(uint8_t*)p_data);
+        (*(rw_cb.p_cback))(RW_MFC_PRES_CHECK_EVT, (tRW_DATA*)&evt_data);
+        return;
+      }
+#endif
       if ((p_mfc->state == RW_MFC_STATE_NOT_ACTIVATED) ||
           (p_mfc->state == RW_MFC_STATE_IDLE)) {
         if (event == NFC_ERROR_CEVT) {
           evt_data.status = (tNFC_STATUS)(*(uint8_t*)p_data);
         } else if (p_data) {
           evt_data.status = p_data->status;
-        } else {
-          evt_data.status = NFC_STATUS_FAILED;
         }
-
         evt_data.p_data = NULL;
         (*rw_cb.p_cback)(RW_MFC_INTF_ERROR_EVT, (tRW_DATA*)&evt_data);
         break;
@@ -771,8 +856,10 @@ static void rw_mfc_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
       break;
   }
 
-  /* Assume the data is just the response byte sequence */
-  p = (uint8_t*)(mfc_data + 1) + mfc_data->offset;
+  if ((p_mfc->state != RW_MFC_STATE_IDLE) && (mfc_data == NULL)) {
+    LOG(ERROR) << StringPrintf("%s; NULL pointer", __func__);
+    return;
+  }
 
   switch (p_mfc->state) {
     case RW_MFC_STATE_IDLE:
@@ -788,6 +875,11 @@ static void rw_mfc_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
       }
       break;
 #ifdef ST21NFC
+    case RW_MFC_STATE_PRESENCE_CHECK:
+      rw_mfc_handle_pres_check_rsp((uint8_t*)mfc_data);
+      GKI_freebuf(mfc_data);
+      break;
+
     case RW_MFC_STATE_DETECT_MAD:
       rw_mfc_handle_mad_detect_rsp((uint8_t*)mfc_data);
       GKI_freebuf(mfc_data);
@@ -898,7 +990,7 @@ static tNFC_STATUS rw_MfcLocateTlv(uint8_t tlv_type) {
   if ((tlv_type != TAG_LOCK_CTRL_TLV) && (tlv_type != TAG_MEM_CTRL_TLV) &&
       (tlv_type != TAG_NDEF_TLV) && (tlv_type != TAG_PROPRIETARY_TLV)) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - Cannot search TLV: 0x%02x", __func__, tlv_type);
+        << StringPrintf("%s; Cannot search TLV: 0x%02x", __func__, tlv_type);
     return NFC_STATUS_FAILED;
   }
   if (tlv_type == TAG_NDEF_TLV) {
@@ -1037,7 +1129,8 @@ static tNFC_STATUS rw_mfc_readBlock(int block) {
 
   if (sectorlength != p_mfc->sector_authentified) {
     if (rw_mfc_authenticate(block, true) == true) {
-      LOG(ERROR) << __func__ << ": RW_MFC_SUBSTATE_WAIT_ACK";
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << __func__ << ": RW_MFC_SUBSTATE_WAIT_ACK";
       return NFC_STATUS_OK;
     }
     return NFC_STATUS_FAILED;
@@ -1229,6 +1322,7 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
   NFC_HDR* mfc_data;
   uint16_t len;
   uint16_t offset;
+  uint16_t saved_length;
   bool failed = false;
   bool done = false;
   tRW_READ_DATA evt_data;
@@ -1286,7 +1380,7 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
       if (tlv_found) {
         p_mfc->ndef_status = MFC_NDEF_DETECTED;
         p_mfc->ndef_first_block = p_mfc->last_block_accessed.block;
-        rw_mfc_ntf_tlv_detect_complete(tlv_found);
+        rw_mfc_ntf_tlv_detect_complete(NFC_STATUS_OK);
       }
 #ifdef ST21NFC
       else {
@@ -1310,6 +1404,7 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
       /* On the first read, adjust for any partial block offset */
       offset = 0;
       len = RW_MFC_1K_BLOCK_SIZE;
+      saved_length = p_mfc->ndef_length;
 
       if (p_mfc->work_offset == 0) {
         /* The Ndef Message offset may be present in the read 16 bytes */
@@ -1321,14 +1416,18 @@ static void rw_mfc_handle_read_op(uint8_t* data) {
         }
       }
 
-      /* Skip all reserved and lock bytes */
-      while ((offset < len) && (p_mfc->work_offset < p_mfc->ndef_length))
+      if (!failed && saved_length >= p_mfc->ndef_length) {
+        /* Skip all reserved and lock bytes */
+        while ((offset < len) && (p_mfc->work_offset < p_mfc->ndef_length))
 
-      {
-        /* Collect the NDEF Message */
-        p_mfc->p_ndef_buffer[p_mfc->work_offset] = p[offset];
-        p_mfc->work_offset++;
-        offset++;
+        {
+          /* Collect the NDEF Message */
+          p_mfc->p_ndef_buffer[p_mfc->work_offset] = p[offset];
+          p_mfc->work_offset++;
+          offset++;
+        }
+      } else {
+        android_errorWriteLog(0x534e4554, "178725766");
       }
 
       if (p_mfc->work_offset >= p_mfc->ndef_length) {
@@ -1437,23 +1536,26 @@ static bool rw_nfc_decodeTlv(uint8_t* data) {
 
   DLOG_IF(INFO, nfc_debug_enabled) << __func__ << ": i=" << i;
 
-  if (i < 0 || p[i] != 0x3) {
+  if ((i + 1) >= mfc_data->len || i < 0 || p[i] != 0x3) {
     LOG(ERROR) << __func__ << ": Can't decode message length";
-    return false;
   } else {
-    if (p[i + 1] == 0xFF) {
-      p_mfc->ndef_length = (((uint16_t)p[i + 2]) << 8) | ((uint16_t)(p[i + 3]));
-      p_mfc->ndef_start_pos = i + RW_MFC_LONG_TLV_SIZE;
-      DLOG_IF(INFO, nfc_debug_enabled)
-          << __func__ << " long NDEF SIZE=" << p_mfc->ndef_length;
-    } else {
+    if (p[i + 1] != 0xFF) {
       p_mfc->ndef_length = p[i + 1];
       p_mfc->ndef_start_pos = i + RW_MFC_SHORT_TLV_SIZE;
       DLOG_IF(INFO, nfc_debug_enabled)
           << __func__ << " short NDEF SIZE=" << p_mfc->ndef_length;
+      return true;
+    } else if ((i + 3) < mfc_data->len) {
+      p_mfc->ndef_length = (((uint16_t)p[i + 2]) << 8) | ((uint16_t)(p[i + 3]));
+      p_mfc->ndef_start_pos = i + RW_MFC_LONG_TLV_SIZE;
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << __func__ << " long NDEF SIZE=" << p_mfc->ndef_length;
+      return true;
+    } else {
+      LOG(ERROR) << __func__ << ": Can't decode ndef length";
     }
   }
-  return true;
+  return false;
 }
 
 /*******************************************************************************
@@ -1619,14 +1721,14 @@ static void rw_mfc_handle_ndef_read_rsp(uint8_t* p_data) {
               (p_mfc->next_block.block - 128) / 16 + 32;
 
         rw_mfc_resume_op();
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "rw_mfc_handle_ndef_read_rsp () sector authentified: %d",
-            p_mfc->sector_authentified);
+        DLOG_IF(INFO, nfc_debug_enabled)
+            << StringPrintf("%s; sector authentified: %d", __func__,
+                            p_mfc->sector_authentified);
 #ifdef ST21NFC
       } else {
         p_mfc->next_block.auth = false;
         p_mfc->last_block_accessed.auth = false;
-        DLOG_IF(INFO, nfc_debug_enabled) << __func__ << ": status=" << p[0];
+        DLOG_IF(INFO, nfc_debug_enabled) << __func__ << "; status=" << p[0];
         nfc_stop_quick_timer(&p_mfc->timer);
         rw_mfc_process_error();
 #endif

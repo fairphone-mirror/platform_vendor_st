@@ -56,6 +56,7 @@ import android.os.Parcelable;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.Xml;
+import android.util.proto.ProtoOutputStream;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -98,6 +99,9 @@ public final class StApduServiceInfo implements Parcelable {
     /** Whether this service should only be started when the device is unlocked. */
     final boolean mRequiresDeviceUnlock;
 
+    /** Whether this service should only be started when the device is screen on. */
+    final boolean mRequiresDeviceScreenOn;
+
     /** The id of the service banner specified in XML. */
     final int mBannerResourceId;
 
@@ -138,6 +142,35 @@ public final class StApduServiceInfo implements Parcelable {
      */
     int mServiceState;
 
+    /** @hide */
+    public StApduServiceInfo(
+            ResolveInfo info,
+            boolean onHost,
+            String description,
+            ArrayList<StAidGroup> staticAidGroups,
+            ArrayList<StAidGroup> dynamicAidGroups,
+            boolean requiresUnlock,
+            int bannerResource,
+            int uid,
+            String settingsActivityName,
+            String offHost,
+            String staticOffHost) {
+        this(
+                info,
+                onHost,
+                description,
+                staticAidGroups,
+                dynamicAidGroups,
+                requiresUnlock,
+                onHost ? true : false,
+                bannerResource,
+                uid,
+                settingsActivityName,
+                offHost,
+                staticOffHost,
+                null);
+    }
+
     /*
      * This says if this service was accounted in the LMRT size computation.
      */
@@ -151,6 +184,7 @@ public final class StApduServiceInfo implements Parcelable {
             ArrayList<StAidGroup> staticStAidGroups,
             ArrayList<StAidGroup> dynamicStAidGroups,
             boolean requiresUnlock,
+            boolean requiresScreenOn,
             int bannerResource,
             int uid,
             String settingsActivityName,
@@ -178,6 +212,8 @@ public final class StApduServiceInfo implements Parcelable {
         this.mStaticOffHostName = staticOffHost;
         this.mOnHost = onHost;
         this.mRequiresDeviceUnlock = requiresUnlock;
+        this.mRequiresDeviceScreenOn = requiresScreenOn;
+
         this.mBanner = banner;
         this.mServiceState = StConstants.SERVICE_STATE_ENABLING;
         this.mWasAccounted = true;
@@ -255,6 +291,14 @@ public final class StApduServiceInfo implements Parcelable {
                                         .styleable
                                         .HostApduService_requireDeviceUnlock,
                                 false);
+                mRequiresDeviceScreenOn =
+                        sa.getBoolean(
+                                com.android
+                                        .internal
+                                        .R
+                                        .styleable
+                                        .HostApduService_requireDeviceScreenOn,
+                                true);
                 mBannerResourceId =
                         sa.getResourceId(
                                 com.android.internal.R.styleable.HostApduService_apduServiceBanner,
@@ -274,6 +318,14 @@ public final class StApduServiceInfo implements Parcelable {
                         sa.getString(
                                 com.android.internal.R.styleable.OffHostApduService_description);
                 mRequiresDeviceUnlock = false;
+                mRequiresDeviceScreenOn =
+                        sa.getBoolean(
+                                com.android
+                                        .internal
+                                        .R
+                                        .styleable
+                                        .OffHostApduService_requireDeviceScreenOn,
+                                false);
                 mBannerResourceId =
                         sa.getResourceId(
                                 com.android
@@ -537,6 +589,11 @@ public final class StApduServiceInfo implements Parcelable {
 
     public boolean requiresUnlock() {
         return mRequiresDeviceUnlock;
+    }
+
+    /** Returns whether this service should only be started when the device is screen on. */
+    public boolean requiresScreenOn() {
+        return mRequiresDeviceScreenOn;
     }
 
     public String getDescription() {
@@ -919,7 +976,7 @@ public final class StApduServiceInfo implements Parcelable {
                 TAG,
                 "updateServiceCommitStatus(enter) - Description: "
                         + mDescription
-                        + ", InternalState: "
+                        + ", mServiceState: "
                         + mServiceState
                         + ", commitStatus: "
                         + commitStatus);
@@ -949,7 +1006,7 @@ public final class StApduServiceInfo implements Parcelable {
             }
         }
 
-        Log.d(TAG, "updateServiceCommitStatus(exit) - InternalState: " + mServiceState);
+        Log.d(TAG, "updateServiceCommitStatus(exit) - mServiceState: " + mServiceState);
     }
 
     public static String serviceStateToString(int state) {
@@ -993,6 +1050,7 @@ public final class StApduServiceInfo implements Parcelable {
             dest.writeTypedList(new ArrayList<StAidGroup>(mDynamicStAidGroups.values()));
         }
         dest.writeInt(mRequiresDeviceUnlock ? 1 : 0);
+        dest.writeInt(mRequiresDeviceScreenOn ? 1 : 0);
         dest.writeInt(mBannerResourceId);
         dest.writeInt(mUid);
         dest.writeString(mSettingsActivityName);
@@ -1026,6 +1084,7 @@ public final class StApduServiceInfo implements Parcelable {
                         source.readTypedList(dynamicStAidGroups, StAidGroup.CREATOR);
                     }
                     boolean requiresUnlock = source.readInt() != 0;
+                    boolean requiresScreenOn = source.readInt() != 0;
                     int bannerResource = source.readInt();
                     int uid = source.readInt();
                     String settingsActivityName = source.readString();
@@ -1045,6 +1104,7 @@ public final class StApduServiceInfo implements Parcelable {
                                     staticStAidGroups,
                                     dynamicStAidGroups,
                                     requiresUnlock,
+                                    requiresScreenOn,
                                     bannerResource,
                                     uid,
                                     settingsActivityName,
@@ -1099,8 +1159,42 @@ public final class StApduServiceInfo implements Parcelable {
             }
         }
         pw.println("    Settings Activity: " + mSettingsActivityName);
+        pw.println("    Requires Device Unlock: " + mRequiresDeviceUnlock);
+        pw.println("    Requires Device ScreenOn: " + mRequiresDeviceScreenOn);
+
         if (hasCategory(CardEmulation.CATEGORY_OTHER)) {
             pw.println("    Service State: " + serviceStateToString(mServiceState));
         }
+    }
+
+    /**
+     * Dump debugging info as ApduServiceInfoProto
+     *
+     * <p>If the output belongs to a sub message, the caller is responsible for wrapping this
+     * function between {@link ProtoOutputStream#start(long)} and {@link
+     * ProtoOutputStream#end(long)}. See proto definition in
+     * frameworks/base/core/proto/android/nfc/apdu_service_info.proto
+     *
+     * @param proto the ProtoOutputStream to write to
+     */
+    public void dumpDebug(ProtoOutputStream proto) {
+        //        getComponent().dumpDebug(proto, ApduServiceInfoProto.COMPONENT_NAME);
+        //        proto.write(ApduServiceInfoProto.DESCRIPTION, getDescription());
+        //        proto.write(ApduServiceInfoProto.ON_HOST, mOnHost);
+        //        if (!mOnHost) {
+        //            proto.write(StApduServiceInfoProto.OFF_HOST_NAME, mOffHostName);
+        //            proto.write(StApduServiceInfoProto.STATIC_OFF_HOST_NAME, mStaticOffHostName);
+        //        }
+        //        for (StAidGroup group : mStaticAidGroups.values()) {
+        //            long token = proto.start(ApduServiceInfoProto.STATIC_AID_GROUPS);
+        //            group.dump(proto);
+        //            proto.end(token);
+        //        }
+        //        for (AidGroup group : mDynamicAidGroups.values()) {
+        //            long token = proto.start(ApduServiceInfoProto.STATIC_AID_GROUPS);
+        //            group.dump(proto);
+        //            proto.end(token);
+        //        }
+        //        proto.write(ApduServiceInfoProto.SETTINGS_ACTIVITY_NAME, mSettingsActivityName);
     }
 }

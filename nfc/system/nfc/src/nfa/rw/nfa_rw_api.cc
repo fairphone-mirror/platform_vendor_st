@@ -25,6 +25,7 @@
 
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
 
 #include "nfa_api.h"
 #include "nfa_rw_int.h"
@@ -152,7 +153,7 @@ tNFA_STATUS NFA_RwWriteNDef(uint8_t* p_data, uint32_t len) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - ndef len: %i", __func__, len);
+      << StringPrintf("%s; ndef len: %i", __func__, len);
 
   /* Validate parameters */
   if (p_data == nullptr) return (NFA_STATUS_INVALID_PARAM);
@@ -263,22 +264,22 @@ tNFA_STATUS NFA_RwSetTagReadOnly(bool b_hard_lock) {
       (protocol != NFC_PROTOCOL_T5T) && (protocol != NFC_PROTOCOL_ISO_DEP) &&
       (protocol != NFC_PROTOCOL_T3T)) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "Cannot Configure as read only for Protocol: "
+        "%s; Cannot Configure as read only for Protocol: "
         "%d",
-        protocol);
+        __func__, protocol);
     return (NFA_STATUS_REJECTED);
   }
 
   if ((!b_hard_lock && (protocol == NFC_PROTOCOL_T5T)) ||
       (b_hard_lock && (protocol == NFC_PROTOCOL_ISO_DEP))) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - Cannot %s for Protocol: %d", __func__,
+        << StringPrintf("%s; Cannot %s for Protocol: %d", __func__,
                         b_hard_lock ? "Hard lock" : "Soft lock", protocol);
     return (NFA_STATUS_REJECTED);
   }
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - %s", __func__, b_hard_lock ? "Hard lock" : "Soft lock");
+      "%s; %s", __func__, b_hard_lock ? "Hard lock" : "Soft lock");
 
   p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
   if (p_msg != nullptr) {
@@ -610,7 +611,7 @@ tNFA_STATUS NFA_RwT2tRead(uint8_t block_number) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Block to read: %d", __func__, block_number);
+      << StringPrintf("%s; Block to read: %d", __func__, block_number);
 
   p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
   if (p_msg != nullptr) {
@@ -644,7 +645,7 @@ tNFA_STATUS NFA_RwT2tWrite(uint8_t block_number, uint8_t* p_data) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - Block to write: %d", __func__, block_number);
+      << StringPrintf("%s; Block to write: %d", __func__, block_number);
 
   p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
   if (p_msg != nullptr) {
@@ -681,7 +682,7 @@ tNFA_STATUS NFA_RwT2tSectorSelect(uint8_t sector_number) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - sector to select: %d", __func__, sector_number);
+      << StringPrintf("%s; sector to select: %d", __func__, sector_number);
 
   p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
   if (p_msg != nullptr) {
@@ -690,6 +691,48 @@ tNFA_STATUS NFA_RwT2tSectorSelect(uint8_t sector_number) {
     p_msg->op = NFA_RW_OP_T2T_SECTOR_SELECT;
 
     p_msg->params.t2t_sector_select.sector_number = sector_number;
+
+    nfa_sys_sendmsg(p_msg);
+    return (NFA_STATUS_OK);
+  }
+  return (NFA_STATUS_FAILED);
+}
+
+/*******************************************************************************
+**
+** Function         NFA_RwT2tReadDynLockBytes
+**
+** Description:
+**      Configure NFA skip_dyn_locks flag.
+**
+**      This API must be called after activation but before NFA_RwDetectNDef()
+**      or NFA_RwReadNDef() and NFA_RwWriteNDef() in case NDEF Detection is
+**      triggered internally. It overwrites skip_dyn_locks default setting
+**      set to false at activation. If not called, at the end of the NDEF
+**      Detection, the DynLock_Area will be read and its content used to define
+**      max_ndef_msg_len.
+**
+**      When the operation has completed (or if an error occurs), the app will
+**      be notified with NFA_T2T_CMD_CPLT_EVT.
+**
+** Returns:
+**      NFA_STATUS_OK if successfully initiated
+**      NFA_STATUS_FAILED otherwise
+**
+*******************************************************************************/
+tNFA_STATUS NFA_RwT2tReadDynLockBytes(bool read_dyn_locks) {
+  tNFA_RW_OPERATION* p_msg;
+
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s; read DynLock_Area bytes: %d", __func__, read_dyn_locks);
+
+  p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
+  if (p_msg != nullptr) {
+    /* Fill in tNFA_RW_OPERATION struct */
+    p_msg->hdr.event = NFA_RW_OP_REQUEST_EVT;
+    p_msg->op = NFA_RW_OP_T2T_READ_DYN_LOCKS;
+
+    p_msg->params.t2t_read_dyn_locks.read_dyn_locks = read_dyn_locks;
 
     nfa_sys_sendmsg(p_msg);
     return (NFA_STATUS_OK);
@@ -718,7 +761,7 @@ tNFA_STATUS NFA_RwT3tRead(uint8_t num_blocks, tNFA_T3T_BLOCK_DESC* t3t_blocks) {
   uint8_t* p_block_desc;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - num_blocks to read: %i", __func__, num_blocks);
+      << StringPrintf("%s; num_blocks to read: %i", __func__, num_blocks);
 
   /* Validate parameters */
   if ((num_blocks == 0) || (t3t_blocks == nullptr))
@@ -770,7 +813,7 @@ tNFA_STATUS NFA_RwT3tWrite(uint8_t num_blocks, tNFA_T3T_BLOCK_DESC* t3t_blocks,
   uint8_t *p_block_desc, *p_data_area;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - num_blocks to write: %i", __func__, num_blocks);
+      << StringPrintf("%s; num_blocks to write: %i", __func__, num_blocks);
 
   /* Validate parameters */
   if ((num_blocks == 0) || (t3t_blocks == nullptr) | (p_data == nullptr))
@@ -884,7 +927,7 @@ tNFA_STATUS NFA_RwI93Inventory(bool afi_present, uint8_t afi, uint8_t* p_uid) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - afi_present:%d, AFI: 0x%02X", __func__, afi_present, afi);
+      "%s; afi_present:%d, AFI: 0x%02X", __func__, afi_present, afi);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -930,7 +973,7 @@ tNFA_STATUS NFA_RwI93Inventory(bool afi_present, uint8_t afi, uint8_t* p_uid) {
 **      NFA_STATUS_FAILED otherwise
 **
 *******************************************************************************/
-tNFA_STATUS NFA_RwI93StayQuiet(void) {
+tNFA_STATUS NFA_RwI93StayQuiet(uint8_t* p_uid) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
@@ -939,11 +982,14 @@ tNFA_STATUS NFA_RwI93StayQuiet(void) {
     return (NFA_STATUS_WRONG_PROTOCOL);
   }
 
-  p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
+  p_msg = (tNFA_RW_OPERATION*)GKI_getbuf(
+      (uint16_t)(sizeof(tNFA_RW_OPERATION) + I93_UID_BYTE_LEN));
   if (p_msg != nullptr) {
     /* Fill in tNFA_RW_OPERATION struct */
     p_msg->hdr.event = NFA_RW_OP_REQUEST_EVT;
     p_msg->op = NFA_RW_OP_I93_STAY_QUIET;
+    p_msg->params.i93_cmd.p_data = (uint8_t*)(p_msg + 1);
+    memcpy(p_msg->params.i93_cmd.p_data, p_uid, I93_UID_BYTE_LEN);
 
     nfa_sys_sendmsg(p_msg);
 
@@ -974,7 +1020,7 @@ tNFA_STATUS NFA_RwI93ReadSingleBlock(uint8_t block_number) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - block_number: 0x%02X", __func__, block_number);
+      << StringPrintf("%s; block_number: 0x%02X", __func__, block_number);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1016,7 +1062,7 @@ tNFA_STATUS NFA_RwI93WriteSingleBlock(uint8_t block_number, uint8_t* p_data) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - block_number: 0x%02X", __func__, block_number);
+      << StringPrintf("%s; block_number: 0x%02X", __func__, block_number);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1067,7 +1113,7 @@ tNFA_STATUS NFA_RwI93LockBlock(uint8_t block_number) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - block_number: 0x%02X", __func__, block_number);
+      << StringPrintf("%s; block_number: 0x%02X", __func__, block_number);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1110,8 +1156,9 @@ tNFA_STATUS NFA_RwI93ReadMultipleBlocks(uint8_t first_block_number,
                                         uint16_t number_blocks) {
   tNFA_RW_OPERATION* p_msg;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - %d, %d", __func__, first_block_number, number_blocks);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; first_block_number: %d, number_blocks: %d", __func__,
+                      first_block_number, number_blocks);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1154,10 +1201,11 @@ tNFA_STATUS NFA_RwI93WriteMultipleBlocks(uint8_t first_block_number,
                                          uint16_t number_blocks,
                                          uint8_t* p_data) {
   tNFA_RW_OPERATION* p_msg;
-  uint16_t data_length;
+  uint32_t data_length;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - %d, %d", __func__, first_block_number, number_blocks);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; first_block_number: %d, number_blocks: %d", __func__,
+                      first_block_number, number_blocks);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1169,6 +1217,11 @@ tNFA_STATUS NFA_RwI93WriteMultipleBlocks(uint8_t first_block_number,
   }
 
   data_length = nfa_rw_cb.i93_block_size * number_blocks;
+
+  if (data_length + sizeof(tNFA_RW_OPERATION) > UINT16_MAX) {
+    android_errorWriteLog(0x534e4554, "157650338");
+    return (NFA_STATUS_FAILED);
+  }
 
   p_msg = (tNFA_RW_OPERATION*)GKI_getbuf(
       (uint16_t)(sizeof(tNFA_RW_OPERATION) + data_length));
@@ -1216,7 +1269,7 @@ tNFA_STATUS NFA_RwI93Select(uint8_t* p_uid) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - UID: [%02X%02X%02X...]", __func__, *(p_uid),
+      << StringPrintf("%s; UID: [%02X%02X%02X...]", __func__, *(p_uid),
                       *(p_uid + 1), *(p_uid + 2));
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
@@ -1300,7 +1353,7 @@ tNFA_STATUS NFA_RwI93WriteAFI(uint8_t afi) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - AFI: 0x%02X", __func__, afi);
+      << StringPrintf("%s; AFI: 0x%02X", __func__, afi);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1381,7 +1434,7 @@ tNFA_STATUS NFA_RwI93WriteDSFID(uint8_t dsfid) {
   tNFA_RW_OPERATION* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - DSFID: 0x%02X", __func__, dsfid);
+      << StringPrintf("%s; DSFID: 0x%02X", __func__, dsfid);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1511,8 +1564,9 @@ tNFA_STATUS NFA_RwI93GetMultiBlockSecurityStatus(uint8_t first_block_number,
                                                  uint16_t number_blocks) {
   tNFA_RW_OPERATION* p_msg;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - %d, %d", __func__, first_block_number, number_blocks);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; first_block_number: %d, number_blocks: %d", __func__,
+                      first_block_number, number_blocks);
 
   if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
     return (NFA_STATUS_WRONG_PROTOCOL);
@@ -1526,6 +1580,46 @@ tNFA_STATUS NFA_RwI93GetMultiBlockSecurityStatus(uint8_t first_block_number,
 
     p_msg->params.i93_cmd.first_block_number = first_block_number;
     p_msg->params.i93_cmd.number_blocks = number_blocks;
+
+    nfa_sys_sendmsg(p_msg);
+
+    return (NFA_STATUS_OK);
+  }
+
+  return (NFA_STATUS_FAILED);
+}
+
+/*******************************************************************************
+**
+** Function         NFA_RwI93SetAddressingMode
+**
+** Description:
+**      Set addressing mode to use to communicate with T5T tag.
+**      mode = true: addressed (default if API not called)
+**      mode = false: non-addressed
+**
+** Returns:
+**      NFA_STATUS_OK if successfully initiated
+**      NFA_STATUS_WRONG_PROTOCOL: T5T tag not activated
+**      NFA_STATUS_FAILED otherwise
+**
+*******************************************************************************/
+tNFA_STATUS NFA_RwI93SetAddressingMode(bool mode) {
+  tNFA_RW_OPERATION* p_msg;
+
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; %d", __func__, mode);
+
+  if (nfa_rw_cb.protocol != NFC_PROTOCOL_T5T) {
+    return (NFA_STATUS_WRONG_PROTOCOL);
+  }
+
+  p_msg = (tNFA_RW_OPERATION*)GKI_getbuf((uint16_t)(sizeof(tNFA_RW_OPERATION)));
+  if (p_msg != nullptr) {
+    /* Fill in tNFA_RW_OPERATION struct */
+    p_msg->hdr.event = NFA_RW_OP_REQUEST_EVT;
+    p_msg->op = NFA_RW_OP_I93_SET_ADDR_MODE;
+
+    p_msg->params.i93_cmd.addr_mode = mode;
 
     nfa_sys_sendmsg(p_msg);
 

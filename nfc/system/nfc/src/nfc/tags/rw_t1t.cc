@@ -78,7 +78,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
   p = (uint8_t*)(p_pkt + 1) + p_pkt->offset;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - state:%s (%d)", __func__,
+      "%s; state:%s (%d)", __func__,
       rw_t1t_get_state_name(p_t1t->state).c_str(), p_t1t->state);
 
   evt_data.status = NFC_STATUS_OK;
@@ -98,7 +98,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
          (p_t1t->prev_cmd_rsp_info.addr == *p))) {
       /* Response to previous command retransmission */
       LOG(ERROR) << StringPrintf(
-          "%s - T1T Response to previous command in Idle state. "
+          "%s; T1T Response to previous command in Idle state. "
           "command=0x%02x, "
           "Remaining max retx rsp:0x%02x ",
           __func__, p_t1t->prev_cmd_rsp_info.op_code,
@@ -136,7 +136,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
          (p_t1t->prev_cmd_rsp_info.op_code == T1T_CMD_RALL) ||
          (p_t1t->prev_cmd_rsp_info.addr == *p))) {
       LOG(ERROR) << StringPrintf(
-          "%s - T1T Response to previous command. command=0x%02x, Remaining "
+          "%s; T1T Response to previous command. command=0x%02x, Remaining "
           "max "
           "retx rsp:0x%02x",
           __func__, p_t1t->prev_cmd_rsp_info.op_code,
@@ -147,7 +147,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
       nfc_stop_quick_timer(&p_t1t->timer);
       /* Retrasmit the last sent command if retry-count < max retry */
       LOG(ERROR) << StringPrintf(
-          "%s - T1T Frame error. state=%s command (opcode) = 0x%02x", __func__,
+          "%s; T1T Frame error. state=%s command (opcode) = 0x%02x", __func__,
           rw_t1t_get_state_name(p_t1t->state).c_str(), p_cmd_rsp_info->opcode);
       rw_t1t_process_frame_error();
     }
@@ -159,7 +159,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
   nfc_stop_quick_timer(&p_t1t->timer);
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - RW RECV [%s]:0x%x RSP", __func__,
+      << StringPrintf("%s; RW RECV [%s]:0x%x RSP", __func__,
                       t1t_info_to_str(p_cmd_rsp_info), p_cmd_rsp_info->opcode);
 
   /* If we did not receive response to all retransmitted previous command,
@@ -207,7 +207,7 @@ static void rw_t1t_data_cback(__attribute__((unused)) uint8_t conn_id,
 
   if (begin_state != p_t1t->state) {
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - RW T1T state changed:<%s> -> <%s>", __func__,
+        << StringPrintf("%s; RW T1T state changed:<%s> -> <%s>", __func__,
                         rw_t1t_get_state_name(begin_state).c_str(),
                         rw_t1t_get_state_name(p_t1t->state).c_str());
   }
@@ -226,12 +226,12 @@ void rw_t1t_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
                        tNFC_CONN* p_data) {
   tRW_T1T_CB* p_t1t = &rw_cb.tcb.t1t;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "rw_t1t_conn_cback: conn_id=%i, evt=0x%x", conn_id, event);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; conn_id=%i, evt=0x%x", __func__, conn_id, event);
   /* Only handle static conn_id */
   if (conn_id != NFC_RF_CONN_ID) {
-    LOG(WARNING) << StringPrintf(
-        "rw_t1t_conn_cback - Not static connection id: =%i", conn_id);
+    LOG(WARNING) << StringPrintf("%s; Not static connection id: =%i", __func__,
+                                 conn_id);
     return;
   }
 
@@ -361,7 +361,7 @@ tNFC_STATUS rw_t1t_send_static_cmd(uint8_t opcode, uint8_t add, uint8_t dat) {
 #endif /* RW_STATS_INCLUDED */
 
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - RW SENT [%s]:0x%x CMD", __func__,
+          "%s; RW SENT [%s]:0x%x CMD", __func__,
           t1t_info_to_str(p_cmd_rsp_info), p_cmd_rsp_info->opcode);
       status = NFC_SendData(NFC_RF_CONN_ID, p_data);
       if (status == NFC_STATUS_OK) {
@@ -426,7 +426,7 @@ tNFC_STATUS rw_t1t_send_dyn_cmd(uint8_t opcode, uint8_t add, uint8_t* p_dat) {
 #endif /* RW_STATS_INCLUDED */
 
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - RW SENT [%s]:0x%x CMD", __func__,
+          "%s; RW SENT [%s]:0x%x CMD", __func__,
           t1t_info_to_str(p_cmd_rsp_info), p_cmd_rsp_info->opcode);
 
       status = NFC_SendData(NFC_RF_CONN_ID, p_data);
@@ -473,9 +473,9 @@ static tRW_EVENT rw_t1t_handle_rid_rsp(NFC_HDR* p_pkt) {
   STREAM_TO_ARRAY(p_t1t->hr, p_rid_rsp, T1T_HR_LEN);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - hr0:0x%x, hr1:0x%x", __func__, p_t1t->hr[0], p_t1t->hr[1]);
+      "%s; hr0:0x%x, hr1:0x%x", __func__, p_t1t->hr[0], p_t1t->hr[1]);
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - UID0-3=%02x%02x%02x%02x", __func__, p_rid_rsp[0],
+      << StringPrintf("%s; UID0-3=%02x%02x%02x%02x", __func__, p_rid_rsp[0],
                       p_rid_rsp[1], p_rid_rsp[2], p_rid_rsp[3]);
 
   /* Fetch UID0-3 from RID response message */
@@ -507,7 +507,7 @@ tNFC_STATUS rw_t1t_select(uint8_t hr[T1T_HR_LEN],
     p_t1t->p_cur_cmd_buf = (NFC_HDR*)GKI_getpoolbuf(NFC_RW_POOL_ID);
     if (p_t1t->p_cur_cmd_buf == nullptr) {
       LOG(ERROR) << StringPrintf(
-          "rw_t1t_select: unable to allocate buffer for retransmission");
+          "%s; unable to allocate buffer for retransmission", __func__);
       return status;
     }
   }
@@ -535,7 +535,7 @@ void rw_t1t_process_timeout(__attribute__((unused)) TIMER_LIST_ENT* p_tle) {
   tRW_T1T_CB* p_t1t = &rw_cb.tcb.t1t;
 
   LOG(ERROR) << StringPrintf(
-      "%s - T1T timeout. state=%s command (opcode)=0x%02x ", __func__,
+      "%s; T1T timeout. state=%s command (opcode)=0x%02x ", __func__,
       rw_t1t_get_state_name(p_t1t->state).c_str(),
       (rw_cb.tcb.t1t.p_cmd_rsp_info)->opcode);
 
@@ -587,7 +587,7 @@ static void rw_t1t_process_error(void) {
       (tT1T_CMD_RSP_INFO*)rw_cb.tcb.t1t.p_cmd_rsp_info;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - State: %u", __func__, p_t1t->state);
+      << StringPrintf("%s; State: %u", __func__, p_t1t->state);
 
   /* Retry sending command if retry-count < max */
   if (rw_cb.cur_retry < RW_MAX_RETRIES) {
@@ -595,7 +595,7 @@ static void rw_t1t_process_error(void) {
     rw_cb.cur_retry++;
 
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - T1T retransmission attempt %i of %i", __func__,
+        << StringPrintf("%s; T1T retransmission attempt %i of %i", __func__,
                         rw_cb.cur_retry, RW_MAX_RETRIES);
 
     /* allocate a new buffer for message */
@@ -623,7 +623,7 @@ static void rw_t1t_process_error(void) {
     /* we might get response later to all or some of the retrasnmission
      * of the current command, update previous command response information */
     DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s - T1T maximum retransmission attempts reached (%i)",
+        << StringPrintf("%s; T1T maximum retransmission attempts reached (%i)",
                         __func__, RW_MAX_RETRIES);
     p_t1t->prev_cmd_rsp_info.addr = ((p_cmd_rsp_info->opcode != T1T_CMD_RALL) &&
                                      (p_cmd_rsp_info->opcode != T1T_CMD_RID))
@@ -642,7 +642,7 @@ static void rw_t1t_process_error(void) {
   rw_event = rw_t1t_info_to_event(p_cmd_rsp_info);
   if (p_t1t->state != RW_T1T_STATE_NOT_ACTIVATED) rw_t1t_handle_op_complete();
 
-  if (rw_event == RW_T2T_NDEF_DETECT_EVT) {
+  if (rw_event == RW_T1T_NDEF_DETECT_EVT) {
     tRW_DETECT_NDEF_DATA ndef_data;
     ndef_data.status = NFC_STATUS_TIMEOUT;
     ndef_data.protocol = NFC_PROTOCOL_T1T;
@@ -677,7 +677,7 @@ void rw_t1t_handle_presence_check_rsp(tNFC_STATUS status) {
   /* Notify, Tag is present or not */
   rw_data.data.status = status;
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - T1T rsp status = %d ", __func__, status);
+      << StringPrintf("%s; T1T rsp status = %d ", __func__, status);
   rw_t1t_handle_op_complete();
 
   (*(rw_cb.p_cback))(RW_T1T_PRESENCE_CHECK_EVT, &rw_data);
@@ -773,7 +773,8 @@ tNFC_STATUS RW_T1tRid(void) {
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tRid - Busy - State: %u", p_t1t->state);
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
+                                 p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
 
@@ -802,7 +803,7 @@ tNFC_STATUS RW_T1tReadAll(void) {
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tReadAll - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
@@ -831,7 +832,8 @@ tNFC_STATUS RW_T1tRead(uint8_t block, uint8_t byte) {
   uint8_t addr;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tRead - Busy - State: %u", p_t1t->state);
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
+                                 p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
 
@@ -860,23 +862,23 @@ tNFC_STATUS RW_T1tWriteErase(uint8_t block, uint8_t byte, uint8_t new_byte) {
   uint8_t addr;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tWriteErase - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
   if ((p_t1t->tag_attribute == RW_T1_TAG_ATTRB_READ_ONLY) &&
       (block != T1T_CC_BLOCK) && (byte != T1T_CC_RWA_OFFSET)) {
-    LOG(ERROR) << StringPrintf("RW_T1tWriteErase - Tag is in Read only state");
+    LOG(ERROR) << StringPrintf("%s; Tag is in Read only state", __func__);
     return (NFC_STATUS_REFUSED);
   }
   if ((block >= T1T_STATIC_BLOCKS) || (byte >= T1T_BLOCK_SIZE)) {
-    LOG(ERROR) << StringPrintf("RW_T1tWriteErase - Invalid Block/byte: %u / %u",
+    LOG(ERROR) << StringPrintf("%s; Invalid Block/byte: %u / %u", __func__,
                                block, byte);
     return (NFC_STATUS_REFUSED);
   }
   if ((block == T1T_UID_BLOCK) || (block == T1T_RES_BLOCK)) {
-    LOG(WARNING) << StringPrintf(
-        "RW_T1tWriteErase - Cannot write to Locked block: %u", block);
+    LOG(WARNING) << StringPrintf("%s; Cannot write to Locked block: %u",
+                                 __func__, block);
     return (NFC_STATUS_REFUSED);
   }
   /* send WRITE-E command */
@@ -908,23 +910,23 @@ tNFC_STATUS RW_T1tWriteNoErase(uint8_t block, uint8_t byte, uint8_t new_byte) {
   uint8_t addr;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tWriteNoErase - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
   if ((p_t1t->tag_attribute == RW_T1_TAG_ATTRB_READ_ONLY) &&
       (block != T1T_CC_BLOCK) && (byte != T1T_CC_RWA_OFFSET)) {
-    LOG(ERROR) << StringPrintf("RW_T1tWriteErase - Tag is in Read only state");
+    LOG(ERROR) << StringPrintf("%s; Tag is in Read only state", __func__);
     return (NFC_STATUS_REFUSED);
   }
   if ((block >= T1T_STATIC_BLOCKS) || (byte >= T1T_BLOCK_SIZE)) {
-    LOG(ERROR) << StringPrintf("RW_T1tWriteErase - Invalid Block/byte: %u / %u",
+    LOG(ERROR) << StringPrintf("%s; Invalid Block/byte: %u / %u", __func__,
                                block, byte);
     return (NFC_STATUS_REFUSED);
   }
   if ((block == T1T_UID_BLOCK) || (block == T1T_RES_BLOCK)) {
-    LOG(WARNING) << StringPrintf(
-        "RW_T1tWriteNoErase - Cannot write to Locked block: %u", block);
+    LOG(WARNING) << StringPrintf("%s; Cannot write to Locked block: %u",
+                                 __func__, block);
     return (NFC_STATUS_REFUSED);
   }
   /* send WRITE-NE command */
@@ -955,12 +957,12 @@ tNFC_STATUS RW_T1tReadSeg(uint8_t segment) {
   uint8_t adds;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tReadSeg - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
   if (segment >= T1T_MAX_SEGMENTS) {
-    LOG(ERROR) << StringPrintf("RW_T1tReadSeg - Invalid Segment: %u", segment);
+    LOG(ERROR) << StringPrintf("%s; Invalid Segment: %u", __func__, segment);
     return (NFC_STATUS_REFUSED);
   }
   if (rw_cb.tcb.t1t.hr[0] != T1T_STATIC_HR0) {
@@ -988,7 +990,7 @@ tNFC_STATUS RW_T1tRead8(uint8_t block) {
   tRW_T1T_CB* p_t1t = &rw_cb.tcb.t1t;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tRead8 - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
@@ -1019,20 +1021,20 @@ tNFC_STATUS RW_T1tWriteErase8(uint8_t block, uint8_t* p_new_dat) {
   tNFC_STATUS status = NFC_STATUS_FAILED;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tWriteErase8 - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
 
   if ((p_t1t->tag_attribute == RW_T1_TAG_ATTRB_READ_ONLY) &&
       (block != T1T_CC_BLOCK)) {
-    LOG(ERROR) << StringPrintf("RW_T1tWriteErase8 - Tag is in Read only state");
+    LOG(ERROR) << StringPrintf("%s; Tag is in Read only state", __func__);
     return (NFC_STATUS_REFUSED);
   }
 
   if ((block == T1T_UID_BLOCK) || (block == T1T_RES_BLOCK)) {
-    LOG(WARNING) << StringPrintf(
-        "RW_T1tWriteErase8 - Cannot write to Locked block: %u", block);
+    LOG(WARNING) << StringPrintf("%s; Cannot write to Locked block: %u",
+                                 __func__, block);
     return (NFC_STATUS_REFUSED);
   }
 
@@ -1066,21 +1068,20 @@ tNFC_STATUS RW_T1tWriteNoErase8(uint8_t block, uint8_t* p_new_dat) {
   tRW_T1T_CB* p_t1t = &rw_cb.tcb.t1t;
 
   if (p_t1t->state != RW_T1T_STATE_IDLE) {
-    LOG(WARNING) << StringPrintf("RW_T1tWriteNoErase8 - Busy - State: %u",
+    LOG(WARNING) << StringPrintf("%s; Busy - State: %u", __func__,
                                  p_t1t->state);
     return (NFC_STATUS_BUSY);
   }
 
   if ((p_t1t->tag_attribute == RW_T1_TAG_ATTRB_READ_ONLY) &&
       (block != T1T_CC_BLOCK)) {
-    LOG(ERROR) << StringPrintf(
-        "RW_T1tWriteNoErase8 - Tag is in Read only state");
+    LOG(ERROR) << StringPrintf("%s; Tag is in Read only state", __func__);
     return (NFC_STATUS_REFUSED);
   }
 
   if ((block == T1T_UID_BLOCK) || (block == T1T_RES_BLOCK)) {
-    LOG(WARNING) << StringPrintf(
-        "RW_T1tWriteNoErase8 - Cannot write to Locked block: %u", block);
+    LOG(WARNING) << StringPrintf("%s; Cannot write to Locked block: %u",
+                                 __func__, block);
     return (NFC_STATUS_REFUSED);
   }
 

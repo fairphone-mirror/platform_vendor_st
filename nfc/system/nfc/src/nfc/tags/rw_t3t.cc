@@ -268,7 +268,7 @@ void rw_t3t_process_error(tNFC_STATUS status) {
       rw_cb.cur_retry++;
 
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - T3T retransmission attempt %i of %i", __func__,
+          << StringPrintf("%s; T3T retransmission attempt %i of %i", __func__,
                           rw_cb.cur_retry, RW_MAX_RETRIES);
 
       /* allocate a new buffer for message */
@@ -289,7 +289,7 @@ void rw_t3t_process_error(tNFC_STATUS status) {
       }
     } else {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - T3T maximum retransmission attempts reached (%i)", __func__,
+          "%s; T3T maximum retransmission attempts reached (%i)", __func__,
           RW_MAX_RETRIES);
     }
 
@@ -305,7 +305,10 @@ void rw_t3t_process_error(tNFC_STATUS status) {
       /* If doing presence check, use status=NFC_STATUS_FAILED, otherwise
        * NFC_STATUS_TIMEOUT */
       evt_data.status = status;
-      evt = rw_t3t_api_res_evt[p_cb->cur_cmd];
+      if (rw_cb.cur_retry < RW_MAX_RETRIES)
+        evt = rw_t3t_api_res_evt[p_cb->cur_cmd];
+      else
+        evt = RW_T3T_INTF_ERROR_EVT;
 
       /* Set additional flags for RW_T3T_NDEF_DETECT_EVT */
       if (evt == RW_T3T_NDEF_DETECT_EVT) {
@@ -352,6 +355,15 @@ void rw_t3t_handle_nci_poll_ntf(uint8_t nci_status, uint8_t num_responses,
 
   /* stop timer for poll response */
   nfc_stop_quick_timer(&p_cb->poll_timer);
+
+#ifdef ST21NFC
+  if (p_cb->rw_state == RW_T3T_STATE_NOT_ACTIVATED) {
+    // Tag was deactivated
+    evt_data.status = nci_status;
+    (*(rw_cb.p_cback))(RW_T3T_INTF_ERROR_EVT, &evt_data);
+    return;
+  }
+#endif
 
   /* Stop t3t timer (if started) */
   if (p_cb->flags & RW_T3T_FL_W4_PRESENCE_CHECK_POLL_RSP) {
@@ -411,10 +423,10 @@ void rw_t3t_handle_get_system_codes_cplt(void) {
   evt_data.t3t_sc.p_system_codes = p_cb->system_codes;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - number of systems: %i", __func__, evt_data.t3t_sc.num_system_codes);
+      "%s; number of systems: %i", __func__, evt_data.t3t_sc.num_system_codes);
   for (i = 0; i < evt_data.t3t_sc.num_system_codes; i++) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - system %i: %04X", __func__, i, evt_data.t3t_sc.p_system_codes[i]);
+        "%s; system %i: %04X", __func__, i, evt_data.t3t_sc.p_system_codes[i]);
   }
 
   p_cb->rw_state = RW_T3T_STATE_IDLE;
@@ -490,13 +502,13 @@ void rw_t3t_process_timeout(TIMER_LIST_ENT* p_tle) {
   if (p_tle == &p_cb->timer) {
     /* UPDATE/CHECK response timeout */
     LOG(ERROR) << StringPrintf(
-        "%s - T3T timeout. state=%s cur_cmd=0x%02X (%s)", __func__,
+        "%s; T3T timeout. state=%s cur_cmd=0x%02X (%s)", __func__,
         rw_t3t_state_str(rw_cb.tcb.t3t.rw_state).c_str(), rw_cb.tcb.t3t.cur_cmd,
         rw_t3t_cmd_str(rw_cb.tcb.t3t.cur_cmd).c_str());
 
     rw_t3t_process_error(NFC_STATUS_TIMEOUT);
   } else {
-    LOG(ERROR) << StringPrintf("%s - T3T POLL timeout.", __func__);
+    LOG(ERROR) << StringPrintf("%s; T3T POLL timeout.", __func__);
 
     /* POLL response timeout */
     if (p_cb->flags & RW_T3T_FL_W4_PRESENCE_CHECK_POLL_RSP) {
@@ -512,12 +524,12 @@ void rw_t3t_process_timeout(TIMER_LIST_ENT* p_tle) {
     } else if (p_cb->flags & RW_T3T_FL_W4_FMT_FELICA_LITE_POLL_RSP) {
       /* POLL timeout for formatting Felica Lite */
       p_cb->flags &= ~RW_T3T_FL_W4_FMT_FELICA_LITE_POLL_RSP;
-      LOG(ERROR) << StringPrintf("%s - Felica-Lite tag not detected", __func__);
+      LOG(ERROR) << StringPrintf("%s; Felica-Lite tag not detected", __func__);
       rw_t3t_format_cplt(NFC_STATUS_FAILED);
     } else if (p_cb->flags & RW_T3T_FL_W4_SRO_FELICA_LITE_POLL_RSP) {
       /* POLL timeout for configuring Felica Lite read only */
       p_cb->flags &= ~RW_T3T_FL_W4_SRO_FELICA_LITE_POLL_RSP;
-      LOG(ERROR) << StringPrintf("%s - Felica-Lite tag not detected", __func__);
+      LOG(ERROR) << StringPrintf("%s; Felica-Lite tag not detected", __func__);
       rw_t3t_set_readonly_cplt(NFC_STATUS_FAILED);
     } else if (p_cb->flags & RW_T3T_FL_W4_NDEF_DETECT_POLL_RSP) {
       /* POLL timeout for ndef detection */
@@ -543,7 +555,7 @@ void rw_t3t_process_timeout(TIMER_LIST_ENT* p_tle) {
 *******************************************************************************/
 void rw_t3t_process_frame_error(void) {
   LOG(ERROR) << StringPrintf(
-      "%s - T3T frame error. state=%s cur_cmd=0x%02X (%s)", __func__,
+      "%s; T3T frame error. state=%s cur_cmd=0x%02X (%s)", __func__,
       rw_t3t_state_str(rw_cb.tcb.t3t.rw_state).c_str(), rw_cb.tcb.t3t.cur_cmd,
       rw_t3t_cmd_str(rw_cb.tcb.t3t.cur_cmd).c_str());
 
@@ -639,7 +651,7 @@ tNFC_STATUS rw_t3t_send_cmd(tRW_T3T_CB* p_cb, uint8_t rw_t3t_cmd,
   }
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - cur_tout: %d, timeout_ticks: %d ret:%d", __func__,
+      << StringPrintf("%s; cur_tout: %d, timeout_ticks: %d ret:%d", __func__,
                       p_cb->cur_tout, timeout_ticks, retval);
   return (retval);
 }
@@ -925,7 +937,7 @@ tNFC_STATUS rw_t3t_send_next_ndef_check_cmd(tRW_T3T_CB* p_cb) {
     }
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - bytes_remaining: %i, cur_blocks_to_read: %i, is_final: %i",
+        "%s; bytes_remaining: %i, cur_blocks_to_read: %i, is_final: %i",
         __func__, ndef_bytes_remaining, cur_blocks_to_read,
         (p_cb->flags & RW_T3T_FL_IS_FINAL_NDEF_SEGMENT));
 
@@ -1032,6 +1044,14 @@ void rw_t3t_message_set_block_list(tRW_T3T_CB* p_cb, uint8_t** p,
 
       /* Add service code to T3T message */
       UINT16_TO_STREAM((*p), cur_service_code);
+
+      /* Validate num_services */
+      if (num_services >= T3T_MSG_SERVICE_LIST_MAX) {
+        LOG(ERROR) << StringPrintf(
+            "RW T3T: num_services (%i) reaches maximum (%i)", num_services,
+            T3T_MSG_SERVICE_LIST_MAX);
+        break;
+      }
     }
   }
 
@@ -1182,8 +1202,8 @@ tNFC_STATUS rw_t3t_check_mc_block(tRW_T3T_CB* p_cb) {
     return rw_t3t_send_cmd(p_cb, p_cb->cur_cmd, p_cmd_buf,
                            rw_t3t_check_timeout(1));
   } else {
-    LOG(ERROR) << StringPrintf(
-        "%s - Unable to allocate buffer to read MC block", __func__);
+    LOG(ERROR) << StringPrintf("%s; Unable to allocate buffer to read MC block",
+                               __func__);
     return (NFC_STATUS_NO_BUFFERS);
   }
 }
@@ -1202,6 +1222,12 @@ tNFC_STATUS rw_t3t_send_raw_frame(tRW_T3T_CB* p_cb, uint16_t len,
   NFC_HDR* p_cmd_buf;
   uint8_t* p;
   tNFC_STATUS retval = NFC_STATUS_OK;
+
+  /* GKI_BUF2 is used for NFC_RW_POOL */
+  if (len > GKI_BUF2_SIZE - NCI_MSG_OFFSET_SIZE - NCI_DATA_HDR_SIZE - 2) {
+    android_errorWriteLog(0x534e4554, "157649467");
+    return NFC_STATUS_NO_BUFFERS;
+  }
 
   p_cmd_buf = rw_t3t_get_cmd_buf();
   if (p_cmd_buf != nullptr) {
@@ -1251,7 +1277,7 @@ void rw_t3t_act_handle_ndef_detect_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
   /* Check if response code is CHECK resp (for reading NDEF attribute block) */
   if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_CHECK_RSP) {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: expecting rsp_code %02X, but got %02X", __func__,
+        "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
         T3T_MSG_OPC_CHECK_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
     evt_data.status = NFC_STATUS_FAILED;
   }
@@ -1329,10 +1355,10 @@ void rw_t3t_act_handle_ndef_detect_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
         p_cb->ndef_attrib.ln += (temp << 16);
 
         DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s - Detected NDEF Ver: 0x%02x", __func__,
+            << StringPrintf("%s; Detected NDEF Ver: 0x%02x", __func__,
                             p_cb->ndef_attrib.version);
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s - Detected NDEF Attributes: Nbr=%i, Nbw=%i, Nmaxb=%i, "
+            "%s; Detected NDEF Attributes: Nbr=%i, Nbw=%i, Nmaxb=%i, "
             "WriteF=%i, "
             "RWFlag=%i, Ln=%i",
             __func__, p_cb->ndef_attrib.nbr, p_cb->ndef_attrib.nbw,
@@ -1343,7 +1369,7 @@ void rw_t3t_act_handle_ndef_detect_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
           /* It would result in CHECK Responses exceeding the maximum length
            * of an NFC-F Frame */
           LOG(ERROR) << StringPrintf(
-              "%s - Unsupported NDEF Attributes value: Nbr=%i, Nbw=%i, "
+              "%s; Unsupported NDEF Attributes value: Nbr=%i, Nbw=%i, "
               "Nmaxb=%i,"
               "WriteF=%i, RWFlag=%i, Ln=%i",
               __func__, p_cb->ndef_attrib.nbr, p_cb->ndef_attrib.nbw,
@@ -1402,7 +1428,7 @@ void rw_t3t_act_handle_check_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
     GKI_freebuf(p_msg_rsp);
   } else if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_CHECK_RSP) {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: expecting rsp_code %02X, but got %02X", __func__,
+        "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
         T3T_MSG_OPC_CHECK_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
     nfc_status = NFC_STATUS_FAILED;
     GKI_freebuf(p_msg_rsp);
@@ -1451,7 +1477,7 @@ void rw_t3t_act_handle_update_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
     evt_data.status = NFC_STATUS_FAILED;
   } else if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_UPDATE_RSP) {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: expecting rsp_code %02X, but got %02X", __func__,
+        "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
         T3T_MSG_OPC_UPDATE_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
     evt_data.status = NFC_STATUS_FAILED;
   } else {
@@ -1483,7 +1509,7 @@ void rw_t3t_act_handle_raw_senddata_rsp(tRW_T3T_CB* p_cb,
   NFC_HDR* p_pkt = p_data->p_data;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - RW T3T Raw Frame: Len [0x%X] Status [%s]", __func__,
+      << StringPrintf("%s; RW T3T Raw Frame: Len [0x%X] Status [%s]", __func__,
                       p_pkt->len, NFC_GetStatusName(p_data->status).c_str());
 
   /* Copy incoming data into buffer */
@@ -1527,14 +1553,14 @@ void rw_t3t_act_handle_check_ndef_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
                   4))) /* verify length of response */
   {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: bad status, nfcid2, or invalid len: %i %i",
+        "%s; Response error: bad status, nfcid2, or invalid len: %i %i",
         __func__, p_t3t_rsp[T3T_MSG_RSP_OFFSET_NUMBLOCKS],
         ((p_cb->ndef_rx_readlen + 15) >> 4));
     nfc_status = NFC_STATUS_FAILED;
     GKI_freebuf(p_msg_rsp);
   } else if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_CHECK_RSP) {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: expecting rsp_code %02X, but got %02X", __func__,
+        "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
         T3T_MSG_OPC_CHECK_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
     nfc_status = NFC_STATUS_FAILED;
     GKI_freebuf(p_msg_rsp);
@@ -1553,7 +1579,7 @@ void rw_t3t_act_handle_check_ndef_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
      * check-response header */
     if (rsp_num_bytes_rx > p_msg_rsp->len) {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: CHECK rsp header indicates %i bytes, but only "
+          "%s; Response error: CHECK rsp header indicates %i bytes, but only "
           "received %i bytes",
           __func__, rsp_num_bytes_rx, p_msg_rsp->len);
       nfc_status = NFC_STATUS_FAILED;
@@ -1624,7 +1650,7 @@ void rw_t3t_act_handle_update_ndef_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
   /* Validate response opcode */
   else if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_UPDATE_RSP) {
     LOG(ERROR) << StringPrintf(
-        "%s - Response error: expecting rsp_code %02X, but got %02X", __func__,
+        "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
         T3T_MSG_OPC_UPDATE_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
     nfc_status = NFC_STATUS_FAILED;
   }
@@ -1690,11 +1716,11 @@ static void rw_t3t_handle_get_sc_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
     BE_STREAM_TO_UINT16(sc, p);
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - FeliCa detected (RD, system code %04X)", __func__, sc);
+        "%s; FeliCa detected (RD, system code %04X)", __func__, sc);
     if (p_cb->num_system_codes < T3T_MAX_SYSTEM_CODES) {
       p_cb->system_codes[p_cb->num_system_codes++] = sc;
     } else {
-      LOG(ERROR) << StringPrintf("%s - Exceed T3T_MAX_SYSTEM_CODES!", __func__);
+      LOG(ERROR) << StringPrintf("%s; Exceed T3T_MAX_SYSTEM_CODES!", __func__);
       android_errorWriteLog(0x534e4554, "120499324");
     }
   }
@@ -1721,6 +1747,7 @@ static void rw_t3t_handle_ndef_detect_poll_rsp(tRW_T3T_CB* p_cb,
   /* Validate response for NDEF poll */
   if ((nci_status == NCI_STATUS_OK) && (num_responses > 0)) {
     /* Tag responded for NDEF poll */
+    p_cb->cur_active_sc = T3T_SYSTEM_CODE_NDEF;
 
     /* Read NDEF attribute block */
     p_cmd_buf = rw_t3t_get_cmd_buf();
@@ -1843,9 +1870,10 @@ static void rw_t3t_handle_fmt_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
   /* Validate response for poll response */
   if ((nci_status == NCI_STATUS_OK) && (num_responses > 0)) {
     /* Tag responded for Felica-Lite poll */
+    p_cb->cur_active_sc = T3T_SYSTEM_CODE_FELICA_LITE;
     /* Get MemoryControl block */
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - Felica-Lite tag detected...getting Memory Control block.",
+        "%s; Felica-Lite tag detected...getting Memory Control block.",
         __func__);
 
     p_cb->rw_substate = RW_T3T_FMT_SST_CHECK_MC_BLK;
@@ -1853,7 +1881,7 @@ static void rw_t3t_handle_fmt_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
     /* Send command to check Memory Configuration block */
     evt_data.status = rw_t3t_check_mc_block(p_cb);
   } else {
-    LOG(ERROR) << StringPrintf("%s - Felica-Lite tag not detected", __func__);
+    LOG(ERROR) << StringPrintf("%s; Felica-Lite tag not detected", __func__);
     evt_data.status = NFC_STATUS_FAILED;
   }
 
@@ -1884,9 +1912,8 @@ void rw_t3t_act_handle_fmt_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
     /* Validate response opcode */
     if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_CHECK_RSP) {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: expecting rsp_code %02X, but got %02X",
-          __func__, T3T_MSG_OPC_CHECK_RSP,
-          p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
+          "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
+          T3T_MSG_OPC_CHECK_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
       evt_data.status = NFC_STATUS_FAILED;
     }
     /* Validate status code and NFCID2 response from tag */
@@ -1940,7 +1967,7 @@ void rw_t3t_act_handle_fmt_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
 
     {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: rsp_code=%02X, status=%02X", __func__,
+          "%s; Response error: rsp_code=%02X, status=%02X", __func__,
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE],
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_STATUS1]);
       evt_data.status = NFC_STATUS_FAILED;
@@ -1963,7 +1990,7 @@ void rw_t3t_act_handle_fmt_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
 
     {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: rsp_code=%02X, status=%02X", __func__,
+          "%s; Response error: rsp_code=%02X, status=%02X", __func__,
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE],
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_STATUS1]);
       evt_data.status = NFC_STATUS_FAILED;
@@ -2001,7 +2028,7 @@ static void rw_t3t_handle_sro_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
     if (p_cb->ndef_attrib.rwflag != T3T_MSG_NDEF_RWFLAG_RO) {
       /* First update attribute information block */
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - Felica-Lite tag detected...update NDef attribution block.",
+          "%s; Felica-Lite tag detected...update NDef attribution block.",
           __func__);
 
       p_cb->rw_substate = RW_T3T_SRO_SST_UPDATE_NDEF_ATTRIB;
@@ -2044,7 +2071,7 @@ static void rw_t3t_handle_sro_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
     } else if (p_cb->cur_cmd == RW_T3T_CMD_SET_READ_ONLY_HARD) {
       /* NDEF is already read only, Read and update MemoryControl block */
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - Felica-Lite tag detected...getting Memory Control block.",
+          "%s; Felica-Lite tag detected...getting Memory Control block.",
           __func__);
       p_cb->rw_substate = RW_T3T_SRO_SST_CHECK_MC_BLK;
 
@@ -2052,7 +2079,7 @@ static void rw_t3t_handle_sro_poll_rsp(tRW_T3T_CB* p_cb, uint8_t nci_status,
       evt_data.status = rw_t3t_check_mc_block(p_cb);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - Felica-Lite tag not detected", __func__);
+    LOG(ERROR) << StringPrintf("%s; Felica-Lite tag not detected", __func__);
     evt_data.status = NFC_STATUS_FAILED;
   }
 
@@ -2085,7 +2112,7 @@ void rw_t3t_act_handle_sro_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
 
     {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: rsp_code=%02X, status=%02X", __func__,
+          "%s; Response error: rsp_code=%02X, status=%02X", __func__,
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE],
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_STATUS1]);
       evt_data.status = NFC_STATUS_FAILED;
@@ -2105,9 +2132,8 @@ void rw_t3t_act_handle_sro_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
      * opcode */
     if (p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE] != T3T_MSG_OPC_CHECK_RSP) {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: expecting rsp_code %02X, but got %02X",
-          __func__, T3T_MSG_OPC_CHECK_RSP,
-          p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
+          "%s; Response error: expecting rsp_code %02X, but got %02X", __func__,
+          T3T_MSG_OPC_CHECK_RSP, p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE]);
       evt_data.status = NFC_STATUS_FAILED;
     }
     /* Validate status code and NFCID2 response from tag */
@@ -2152,7 +2178,7 @@ void rw_t3t_act_handle_sro_rsp(tRW_T3T_CB* p_cb, NFC_HDR* p_msg_rsp) {
 
     {
       LOG(ERROR) << StringPrintf(
-          "%s - Response error: rsp_code=%02X, status=%02X", __func__,
+          "%s; Response error: rsp_code=%02X, status=%02X", __func__,
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_RSPCODE],
           p_t3t_rsp[T3T_MSG_RSP_OFFSET_STATUS1]);
       evt_data.status = NFC_STATUS_FAILED;
@@ -2204,7 +2230,7 @@ void rw_t3t_data_cback(__attribute__((unused)) uint8_t conn_id,
   /* Sanity check: verify msg len is big enough to contain t3t header */
   else if (p_msg->len < T3T_MSG_RSP_COMMON_HDR_LEN) {
     LOG(ERROR) << StringPrintf(
-        "%s - T3T: invalid Type3 Tag Message (invalid len: %i)", __func__,
+        "%s; T3T: invalid Type3 Tag Message (invalid len: %i)", __func__,
         p_msg->len);
     free_msg = true;
 
@@ -2214,7 +2240,7 @@ void rw_t3t_data_cback(__attribute__((unused)) uint8_t conn_id,
     p = (uint8_t*)(p_msg + 1) + p_msg->offset;
     sod = p[0];
     if (p_msg->len < sod || p[sod] != NCI_STATUS_OK) {
-      LOG(ERROR) << StringPrintf("%s - T3T: rf frame error (crc status=%i)",
+      LOG(ERROR) << StringPrintf("%s; T3T: rf frame error (crc status=%i)",
                                  __func__, p[sod]);
       GKI_freebuf(p_msg);
 
@@ -2303,7 +2329,7 @@ void rw_t3t_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
            (p_data->data.status == NFC_STATUS_CONTINUE))) {
         rw_t3t_data_cback(conn_id, &(p_data->data));
         break;
-      } else if (p_data->data.p_data != nullptr) {
+      } else if (p_data && p_data->data.p_data != nullptr) {
         /* Free the response buffer in case of error response */
         GKI_freebuf((NFC_HDR*)(p_data->data.p_data));
         p_data->data.p_data = nullptr;
@@ -2531,7 +2557,7 @@ tNFC_STATUS RW_T3tDetectNDef(void) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -2584,18 +2610,26 @@ tNFC_STATUS RW_T3tCheckNDef(void) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   } else if (p_cb->ndef_attrib.status !=
              NFC_STATUS_OK) /* NDEF detection not performed yet? */
   {
-    LOG(ERROR) << StringPrintf("%s - Error: NDEF detection not performed yet",
+    LOG(ERROR) << StringPrintf("%s; Error: NDEF detection not performed yet",
                                __func__);
     return (NFC_STATUS_NOT_INITIALIZED);
   } else if (p_cb->ndef_attrib.ln == 0) {
-    LOG(ERROR) << StringPrintf("%s - Type 3 tag contains empty NDEF message",
+    LOG(ERROR) << StringPrintf("%s; Type 3 tag contains empty NDEF message",
                                __func__);
+    return (NFC_STATUS_FAILED);
+  } else if (p_cb->ndef_attrib.writef ==
+             T3T_MSG_NDEF_WRITEF_ON) /* Tag's NDEF memory write in progress? */
+  {
+    LOG(ERROR) << StringPrintf(
+        "%s; WriteFlag ON: NDEF data may be inconsistent, "
+        "conclude NDEF Read procedure",
+        __func__);
     return (NFC_STATUS_FAILED);
   }
 
@@ -2642,13 +2676,13 @@ tNFC_STATUS RW_T3tUpdateNDef(uint32_t len, uint8_t* p_data) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   } else if (p_cb->ndef_attrib.status !=
              NFC_STATUS_OK) /* NDEF detection not performed yet? */
   {
-    LOG(ERROR) << StringPrintf("%s - Error: NDEF detection not performed yet",
+    LOG(ERROR) << StringPrintf("%s; Error: NDEF detection not performed yet",
                                __func__);
     return (NFC_STATUS_NOT_INITIALIZED);
   } else if (len > (((uint32_t)p_cb->ndef_attrib.nmaxb) *
@@ -2703,7 +2737,7 @@ tNFC_STATUS RW_T3tCheck(uint8_t num_blocks, tT3T_BLOCK_DESC* t3t_blocks) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -2744,7 +2778,7 @@ tNFC_STATUS RW_T3tUpdate(uint8_t num_blocks, tT3T_BLOCK_DESC* t3t_blocks,
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -2802,11 +2836,8 @@ tNFC_STATUS RW_T3tPresenceCheck(void) {
     }
   } else {
     /* IDLE state: send POLL command */
-#ifdef ST21NFC
-    retval = (tNFC_STATUS)nci_snd_t3t_polling(0xFFFF, T3T_POLL_RC_SC, 0x3);
-#else
-    retval = (tNFC_STATUS)nci_snd_t3t_polling(0xFFFF, T3T_POLL_RC_SC, 0);
-#endif
+    retval = (tNFC_STATUS)nci_snd_t3t_polling(0xFFFF, T3T_POLL_RC_SC, 0x03);
+
     if (retval == NCI_STATUS_OK) {
       p_rw_cb->tcb.t3t.flags |= RW_T3T_FL_W4_PRESENCE_CHECK_POLL_RSP;
       p_rw_cb->tcb.t3t.rw_state = RW_T3T_STATE_COMMAND_PENDING;
@@ -2846,7 +2877,7 @@ tNFC_STATUS RW_T3tPoll(uint16_t system_code, tT3T_POLL_RC rc, uint8_t tsn) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -2854,6 +2885,7 @@ tNFC_STATUS RW_T3tPoll(uint16_t system_code, tT3T_POLL_RC rc, uint8_t tsn) {
   retval = (tNFC_STATUS)nci_snd_t3t_polling(system_code, (uint8_t)rc, tsn);
   if (retval == NCI_STATUS_OK) {
     /* start timer for waiting for responses */
+    p_cb->flags |= RW_T3T_FL_W4_USER_POLL_RSP;
     p_cb->cur_poll_rc = rc;
     p_cb->rw_state = RW_T3T_STATE_COMMAND_PENDING;
     p_cb->flags |= RW_T3T_FL_W4_USER_POLL_RSP;
@@ -2892,7 +2924,7 @@ tNFC_STATUS RW_T3tSendRawFrame(uint16_t len, uint8_t* p_data) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -2928,11 +2960,16 @@ tNFC_STATUS RW_T3tGetSystemCodes(void) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   } else {
-    retval = (tNFC_STATUS)nci_snd_t3t_polling(0xFFFF, T3T_POLL_RC_SC, 0);
+    /* Until the card answers properly to SC=12FCh, by default, consider
+       the card as a Felica card not NDEF compatible, answering to SC=0x88B4
+       possibly */
+    p_cb->cur_active_sc = T3T_SYSTEM_CODE_FELICA_LITE;
+
+    retval = (tNFC_STATUS)nci_snd_t3t_polling(0xFFFF, T3T_POLL_RC_SC, 0x0F);
     if (retval == NCI_STATUS_OK) {
       p_cb->cur_cmd = RW_T3T_CMD_GET_SYSTEM_CODES;
       p_cb->cur_tout = RW_T3T_DEFAULT_CMD_TIMEOUT_TICKS;
@@ -2973,7 +3010,7 @@ tNFC_STATUS RW_T3tFormatNDef(void) {
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   } else {
@@ -3001,7 +3038,8 @@ tNFC_STATUS RW_T3tFormatNDef(void) {
 ** Function         RW_T3tSetReadOnly
 **
 ** Description      This function performs NDEF read-only procedure
-**                  Note: Only Felica-Lite tags are supported by this API.
+**                  Note: Both NFC Forum and Felica-Lite tags are supported by
+**                        this API.
 **                        RW_T3tDetectNDef() must be called before using this
 **
 **                  The RW_T3T_SET_READ_ONLY_CPLT_EVT event will be returned.
@@ -3014,13 +3052,18 @@ tNFC_STATUS RW_T3tSetReadOnly(bool b_hard_lock) {
   tNFC_STATUS retval = NFC_STATUS_OK;
   tRW_T3T_CB* p_cb = &rw_cb.tcb.t3t;
   tRW_DATA evt_data;
+  uint8_t rw_t3t_ndef_attrib_info[T3T_MSG_BLOCKSIZE];
+  uint8_t* p;
+  uint32_t tempU32 = 0;
+  uint16_t checksum, i;
+  uint8_t tempU8;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - b_hard_lock=%d", __func__, b_hard_lock);
+      << StringPrintf("%s; b_hard_lock=%d", __func__, b_hard_lock);
 
   /* Check if we are in valid state to handle this API */
   if (p_cb->rw_state != RW_T3T_STATE_IDLE) {
-    LOG(ERROR) << StringPrintf("%s - Error: invalid state to handle API (0x%x)",
+    LOG(ERROR) << StringPrintf("%s; Error: invalid state to handle API (0x%x)",
                                __func__, p_cb->rw_state);
     return (NFC_STATUS_FAILED);
   }
@@ -3028,7 +3071,7 @@ tNFC_STATUS RW_T3tSetReadOnly(bool b_hard_lock) {
   if (p_cb->ndef_attrib.status !=
       NFC_STATUS_OK) /* NDEF detection not performed yet? */
   {
-    LOG(ERROR) << StringPrintf("%s - Error: NDEF detection not performed yet",
+    LOG(ERROR) << StringPrintf("%s; Error: NDEF detection not performed yet",
                                __func__);
     return (NFC_STATUS_NOT_INITIALIZED);
   }
@@ -3041,22 +3084,70 @@ tNFC_STATUS RW_T3tSetReadOnly(bool b_hard_lock) {
     (*(rw_cb.p_cback))(RW_T3T_SET_READ_ONLY_CPLT_EVT, &evt_data);
     return (retval);
   } else {
-    /* Poll tag, to see if Felica-Lite system is supported */
-    retval = (tNFC_STATUS)nci_snd_t3t_polling(T3T_SYSTEM_CODE_FELICA_LITE,
-                                              T3T_POLL_RC_SC, 0);
-    if (retval == NCI_STATUS_OK) {
-      if (b_hard_lock)
-        p_cb->cur_cmd = RW_T3T_CMD_SET_READ_ONLY_HARD;
-      else
+    if (p_cb->cur_active_sc == T3T_SYSTEM_CODE_NDEF) {
+      /* Tag previously responded for NDEF poll */
+      if (p_cb->ndef_attrib.rwflag != T3T_MSG_NDEF_RWFLAG_RO) {
+        /* First update attribute information block */
+        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s; NDEF tag detected...update NDef attribution block.", __func__);
         p_cb->cur_cmd = RW_T3T_CMD_SET_READ_ONLY_SOFT;
-      p_cb->cur_tout = RW_T3T_DEFAULT_CMD_TIMEOUT_TICKS;
-      p_cb->cur_poll_rc = T3T_POLL_RC_SC;
-      p_cb->rw_state = RW_T3T_STATE_COMMAND_PENDING;
-      p_cb->rw_substate = RW_T3T_SRO_SST_POLL_FELICA_LITE;
-      p_cb->flags |= RW_T3T_FL_W4_SRO_FELICA_LITE_POLL_RSP;
 
-      /* start timer for waiting for responses */
-      rw_t3t_start_poll_timer(p_cb);
+        p_cb->rw_substate = RW_T3T_SRO_SST_UPDATE_NDEF_ATTRIB;
+
+        p = rw_t3t_ndef_attrib_info;
+
+        UINT8_TO_STREAM(p, p_cb->ndef_attrib.version);
+
+        /* Update NDEF info */
+        UINT8_TO_STREAM(
+            p, p_cb->ndef_attrib.nbr); /* NBr: number of blocks that can be read
+                                          using one Check command */
+        UINT8_TO_STREAM(p, p_cb->ndef_attrib.nbw); /* Nbw: number of blocks that
+                                                      can be written using one
+                                                      Update command */
+        UINT16_TO_BE_STREAM(
+            p, p_cb->ndef_attrib.nmaxb); /* Nmaxb: maximum number of blocks
+                                            available for NDEF data */
+        UINT32_TO_BE_STREAM(p, tempU32);
+        UINT8_TO_STREAM(
+            p, p_cb->ndef_attrib.writef); /* WriteFlag: 00h if writing
+                                             data finished; 0Fh if
+                                             writing data in progress */
+        UINT8_TO_STREAM(p, 0x00);         /* RWFlag: 00h NDEF is read-only */
+
+        tempU8 = (uint8_t)(p_cb->ndef_attrib.ln >> 16);
+        /* Get length (3-byte, big-endian) */
+        UINT8_TO_STREAM(p, tempU8);                   /* Ln: high-byte */
+        UINT16_TO_BE_STREAM(p, p_cb->ndef_attrib.ln); /* Ln: lo-word */
+
+        /* Calculate and append Checksum */
+        checksum = 0;
+        for (i = 0; i < T3T_MSG_NDEF_ATTR_INFO_SIZE; i++) {
+          checksum += rw_t3t_ndef_attrib_info[i];
+        }
+        UINT16_TO_BE_STREAM(p, checksum);
+
+        retval =
+            rw_t3t_update_block(p_cb, 0, (uint8_t*)rw_t3t_ndef_attrib_info);
+      }
+    } else {
+      /* Poll tag, to see if Felica-Lite system is supported */
+      retval = (tNFC_STATUS)nci_snd_t3t_polling(T3T_SYSTEM_CODE_FELICA_LITE,
+                                                T3T_POLL_RC_SC, 0);
+      if (retval == NCI_STATUS_OK) {
+        if (b_hard_lock)
+          p_cb->cur_cmd = RW_T3T_CMD_SET_READ_ONLY_HARD;
+        else
+          p_cb->cur_cmd = RW_T3T_CMD_SET_READ_ONLY_SOFT;
+        p_cb->cur_tout = RW_T3T_DEFAULT_CMD_TIMEOUT_TICKS;
+        p_cb->cur_poll_rc = T3T_POLL_RC_SC;
+        p_cb->rw_state = RW_T3T_STATE_COMMAND_PENDING;
+        p_cb->rw_substate = RW_T3T_SRO_SST_POLL_FELICA_LITE;
+        p_cb->flags |= RW_T3T_FL_W4_SRO_FELICA_LITE_POLL_RSP;
+
+        /* start timer for waiting for responses */
+        rw_t3t_start_poll_timer(p_cb);
+      }
     }
   }
   return (retval);

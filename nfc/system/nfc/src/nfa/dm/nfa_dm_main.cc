@@ -121,7 +121,7 @@ bool nfa_dm_evt_hdlr(NFC_HDR* p_msg) {
   uint16_t event = p_msg->event & 0x00ff;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - event: %s (0x%02x)", __func__,
+      << StringPrintf("%s; event: %s (0x%02x)", __func__,
                       nfa_dm_evt_2_str(event).c_str(), event);
 
   /* execute action functions */
@@ -154,7 +154,7 @@ void nfa_dm_sys_disable(void) {
     } else {
       /* probably waiting to be disabled */
       LOG(WARNING) << StringPrintf(
-          "%s - DM disc_state state = %d disc_flags:0x%x", __func__,
+          "%s; DM disc_state state = %d disc_flags:0x%x", __func__,
           nfa_dm_cb.disc_cb.disc_state, nfa_dm_cb.disc_cb.disc_flags);
     }
 
@@ -199,7 +199,7 @@ bool nfa_dm_is_protocol_supported(tNFC_PROTOCOL protocol, uint8_t sel_res) {
 *******************************************************************************/
 bool nfa_dm_is_active(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - flags:0x%x", __func__, nfa_dm_cb.flags);
+      << StringPrintf("%s; flags:0x%x", __func__, nfa_dm_cb.flags);
   if ((nfa_dm_cb.flags & NFA_DM_FLAGS_DM_IS_ACTIVE) &&
       ((nfa_dm_cb.flags &
         (NFA_DM_FLAGS_ENABLE_EVT_PEND | NFA_DM_FLAGS_NFCC_IS_RESTORING |
@@ -226,13 +226,12 @@ tNFA_STATUS nfa_dm_check_set_config(uint8_t tlv_list_len, uint8_t* p_tlv_list,
   tNFC_STATUS nfc_status;
   uint32_t cur_bit;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << __func__;
-
   /* We only allow 32 pending SET_CONFIGs */
   if (nfa_dm_cb.setcfg_pending_num >= NFA_DM_SETCONFIG_PENDING_MAX) {
     LOG(ERROR) << StringPrintf(
-        "error: pending number of SET_CONFIG "
-        "exceeded");
+        "%s; error: pending number of SET_CONFIG "
+        "exceeded",
+        __func__);
     return NFA_STATUS_FAILED;
   }
 
@@ -243,6 +242,9 @@ tNFA_STATUS nfa_dm_check_set_config(uint8_t tlv_list_len, uint8_t* p_tlv_list,
     len = *(p_tlv_list + xx + 1);
     p_value = p_tlv_list + xx + 2;
     p_cur_len = nullptr;
+
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("%s; type:0x%x", __func__, type);
 
     switch (type) {
       /*
@@ -467,6 +469,9 @@ tNFA_STATUS nfa_dm_check_set_config(uint8_t tlv_list_len, uint8_t* p_tlv_list,
 
       /* Increment setcfg_pending counter */
       nfa_dm_cb.setcfg_pending_num++;
+    }
+    if ((nfa_dm_cb.eDtaMode & NFA_DTA_HCEF_MODE) == NFA_DTA_HCEF_MODE) {
+      nfa_dm_cb.eDtaMode &= ~NFA_DTA_HCEF_MODE;
     }
     return (nfc_status);
 

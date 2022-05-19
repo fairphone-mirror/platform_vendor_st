@@ -59,13 +59,10 @@
 #define NFA_STATUS_INVALID_PARAM NCI_STATUS_INVALID_PARAM
 /* Already started      */
 #define NFA_STATUS_ALREADY_STARTED NCI_STATUS_ALREADY_STARTED
+
 #ifdef ST21NFC
-/* RF frame error       */
-#define NFA_STATUS_RF_FRAME_CORRUPTED NCI_STATUS_RF_FRAME_CORRUPTED
 /* RF transmission error*/
 #define NFA_STATUS_RF_TRANSMISSION_ERR NCI_STATUS_RF_TRANSMISSION_ERR
-/* RF protocol error    */
-#define NFA_STATUS_RF_PROTOCOL_ERR NCI_STATUS_RF_PROTOCOL_ERR
 /* Unexpected data    */
 #define NFA_STATUS_RF_UNEXPECTED_DATA NCI_STATUS_RF_UNEXPECTED_DATA
 #endif
@@ -75,10 +72,19 @@
 #ifdef ST21NFC
 /* Command started successfully */
 #define NFA_STATUS_CMD_STARTED NFC_STATUS_CMD_STARTED
-#define NFA_STATUS_CONTINUE NFC_STATUS_CONTINUE
 /* 7816 Status Word is not command complete(0x9000) */
 #define NFA_STATUS_CMD_NOT_CMPLTD NFC_STATUS_CMD_NOT_CMPLTD
 #endif
+
+/* RF frame error       */
+#define NFA_STATUS_RF_FRAME_CORRUPTED NCI_STATUS_RF_FRAME_CORRUPTED
+/* RF protocol error    */
+#define NFA_STATUS_RF_PROTOCOL_ERR NCI_STATUS_RF_PROTOCOL_ERR
+/* RF Timeout           */
+#define NFA_STATUS_TIMEOUT NCI_STATUS_TIMEOUT
+
+#define NFA_STATUS_CONTINUE NFC_STATUS_CONTINUE
+
 /* Out of GKI buffers */
 #define NFA_STATUS_NO_BUFFERS NFC_STATUS_NO_BUFFERS
 /* Protocol mismatch between API and activated one */
@@ -181,6 +187,11 @@ typedef uint8_t tNFA_PROTOCOL_MASK;
 #define NFA_DM_NFCC_TRANSPORT_ERR_EVT 7
 /* Result of NFA_SetPowerSubStateForScreenState */
 #define NFA_DM_SET_POWER_SUB_STATE_EVT 11
+#ifdef ST21NFC
+/* for INTF_ACTIVATED NCI message for wallet */
+#define NFA_DM_INTF_ACTIVATED_EVT 0xFE
+#endif  // ST21NFC
+
 /* T1T HR length            */
 #define NFA_T1T_HR_LEN T1T_HR_LEN
 /* Max UID length of T1/T2  */
@@ -266,13 +277,19 @@ typedef struct {
   tNFA_STATUS status;
   uint8_t manu_specific_info[40];
 } tNFA_ENABLE;
+
+typedef struct {
+  uint8_t len;
+  uint8_t* pdata;
+} tNFA_INTF_ACTIVATED;
 #endif
 
 /* Union of all DM callback structures */
 typedef union {
   tNFA_STATUS status; /* NFA_DM_ENABLE_EVT        */
 #ifdef ST21NFC
-  tNFA_ENABLE enable; /* NFA_DM_ENABLE_EVT        */
+  tNFA_ENABLE enable;                 /* NFA_DM_ENABLE_EVT        */
+  tNFA_INTF_ACTIVATED intf_activated; /* NFA_DM_INTF_ACTIVATED_EVT */
 #endif
   tNFA_SET_CONFIG set_config;          /* NFA_DM_SET_CONFIG_EVT    */
   tNFA_GET_CONFIG get_config;          /* NFA_DM_GET_CONFIG_EVT    */
@@ -291,6 +308,11 @@ typedef enum {
   NFA_DTA_LLCP_MODE = 0x00000002,
   NFA_DTA_HCEF_MODE = 0x00000004,
   NFA_DTA_CR8 = 0x00000080,
+#ifdef ST21NFC
+  NFA_DTA_CR11 = 0x00000020,
+  NFA_DTA_CR12 = 0x00000040,
+  NFA_DTA_CR11_DEACT_SYMM = 0x00000100,
+#endif
 } tNFA_eDtaModes;
 
 /* NFA Connection Callback Events */
@@ -363,12 +385,15 @@ typedef enum {
 #define NFA_P2P_PAUSED_EVT 38
 /* P2P services resumed event */
 #define NFA_P2P_RESUMED_EVT 39
+/* T2T command completed */
+#define NFA_T2T_CMD_CPLT_EVT 40
+
 #ifdef ST21NFC_DTA
 /* T3T Polling command completed */
-#define NFA_T3T_POLL_CMD_CPLT_EVT 40
+#define NFA_T3T_POLL_CMD_CPLT_EVT 41
 #endif
 #define NFA_ACTIVATED_UPDATE_EVT \
-  41 /* Activated intf for updating the   tech variables */
+  42 /* Activated intf for updating the   tech variables */
 
 /* NFC deactivation type */
 #define NFA_DEACTIVATE_TYPE_IDLE NFC_DEACTIVATE_TYPE_IDLE
@@ -685,10 +710,7 @@ typedef struct {
   /*
   ** Discovery Configuration Parameters for Listen NFC-DEP
   */
-  bool ln_enable; /* TRUE if listening NFC-DEP            */
-#ifdef ST21NFC_DTA
-  bool lacm_enable; /* TRUE if listening NFC-DEP on ACM     */
-#endif
+  bool ln_enable;                   /* TRUE if listening NFC-DEP            */
   uint8_t ln_wt;                    /* Waiting Time Integer                 */
   uint8_t ln_atr_res_gen_bytes_len; /* General bytes in ATR_RES             */
   uint8_t ln_atr_res_gen_bytes[NCI_MAX_GEN_BYTES_LEN];
@@ -1406,25 +1428,27 @@ extern void NFA_EnableDtamode(tNFA_eDtaModes eDtaMode);
 #ifdef ST21NFC_DTA
 /*******************************************************************************
 **
-** Function         NFA_DtaRegister
+** Function:        NFA_DisableDtamode
 **
-** Description      This function sets the DTA specific mode.
+** Description:     Disable DTA Mode
 **
-** Returns          None
+** Returns:         none:
 **
 *******************************************************************************/
-extern void NFA_DtaRegister(void);
+extern void NFA_DisableDtamode(void);
+#endif
 
+#ifdef ST21NFC
 /*******************************************************************************
 **
-** Function         NFA_DtaDeregister
+** Function:        NFA_SetNfcSecure
 **
-** Description      This function resets the DTA specific mode.
+** Description:     Set NFC secure flag
 **
-** Returns          None
+** Returns:         none:
 **
 *******************************************************************************/
-extern void NFA_DtaDeregister(void);
+extern void NFA_SetNfcSecure(bool status);
 #endif
 
 /*******************************************************************************

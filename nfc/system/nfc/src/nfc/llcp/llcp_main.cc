@@ -54,8 +54,6 @@ void llcp_init(void) {
 
   memset(&llcp_cb, 0, sizeof(tLLCP_CB));
 
-  DLOG_IF(INFO, nfc_debug_enabled) << __func__;
-
   llcp_cb.lcb.local_link_miu =
       (LLCP_MIU <= LLCP_MAX_MIU ? LLCP_MIU : LLCP_MAX_MIU);
   llcp_cb.lcb.local_opt = LLCP_OPT_VALUE;
@@ -71,7 +69,11 @@ void llcp_init(void) {
   llcp_cb.lcb.wks = LLCP_WKS_MASK_LM;
 
   /* total number of buffers for LLCP */
+#ifndef ST21NFC
   pool_count = GKI_poolcount(LLCP_POOL_ID);
+#else
+  pool_count = GKI_BUF3_SIZE;
+#endif
 
   /* number of buffers for receiving data */
   llcp_cb.num_rx_buff = (pool_count * LLCP_RX_BUFF_RATIO) / 100;
@@ -87,7 +89,7 @@ void llcp_init(void) {
       (uint8_t)((llcp_cb.num_rx_buff * LLCP_LL_RX_BUFF_LIMIT) / 100);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - num_rx_buff = %d, rx_congest_start = %d, rx_congest_end = %d, "
+      "%s; num_rx_buff = %d, rx_congest_start = %d, rx_congest_end = %d, "
       "max_num_ll_rx_buff = %d",
       __func__, llcp_cb.num_rx_buff, llcp_cb.overall_rx_congest_start,
       llcp_cb.overall_rx_congest_end, llcp_cb.max_num_ll_rx_buff);
@@ -100,7 +102,7 @@ void llcp_init(void) {
       (uint8_t)((llcp_cb.max_num_tx_buff * LLCP_LL_TX_BUFF_LIMIT) / 100);
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - max_num_tx_buff = %d, max_num_ll_tx_buff = %d", __func__,
+      "%s; max_num_tx_buff = %d, max_num_ll_tx_buff = %d", __func__,
       llcp_cb.max_num_tx_buff, llcp_cb.max_num_ll_tx_buff);
 
   llcp_cb.ll_tx_uncongest_ntf_start_sap = LLCP_SAP_SDP + 1;
@@ -149,7 +151,7 @@ void llcp_process_timeout(TIMER_LIST_ENT* p_tle) {
   uint8_t reason;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("llcp_process_timeout: event=%d", p_tle->event);
+      << StringPrintf("%s; event=%d", __func__, p_tle->event);
 
   switch (p_tle->event) {
     case NFC_TTYPE_LLCP_LINK_MANAGER:

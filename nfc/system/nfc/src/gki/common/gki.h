@@ -42,6 +42,9 @@
 ** send buffers to the task.
 */
 #define TASK_MBOX_0 0
+#ifdef ST21NFC
+#define TASK_MBOX_1 1
+#endif
 #define TASK_MBOX_2 2
 
 #define NUM_TASK_MBOX 4

@@ -79,6 +79,7 @@ public class StNativeNfcTag implements TagEndpoint {
         private boolean isStopped = false;
         private boolean isPaused = false;
         private boolean doCheck = true;
+        private boolean isNoDisc = false;
 
         public PresenceCheckWatchdog(
                 int presenceCheckDelay, @Nullable DeviceHost.TagDisconnectedCallback callback) {
@@ -106,6 +107,13 @@ public class StNativeNfcTag implements TagEndpoint {
             if (disableCallback) {
                 tagDisconnectedCallback = null;
             }
+            this.notifyAll();
+        }
+
+        public synchronized void endNoDisc() {
+            isStopped = true;
+            doCheck = false;
+            isNoDisc = true;
             this.notifyAll();
         }
 
@@ -140,12 +148,14 @@ public class StNativeNfcTag implements TagEndpoint {
             // }
             // Restart the polling loop
 
-            Log.d(TAG, "Tag lost, restarting polling loop");
+            Log.d(TAG, "Tag lost, restarting polling loop - isNoDisc: " + isNoDisc);
 
             if (!mIsShutdown) {
-                doDisconnect();
-                if (tagDisconnectedCallback != null) {
-                    tagDisconnectedCallback.onTagDisconnected(mConnectedHandle);
+                if (isNoDisc == false) {
+                    doDisconnect();
+                    if (tagDisconnectedCallback != null) {
+                        tagDisconnectedCallback.onTagDisconnected(mConnectedHandle);
+                    }
                 }
             }
             if (DBG) Log.d(TAG, "Stopping background presence check");
@@ -280,6 +290,18 @@ public class StNativeNfcTag implements TagEndpoint {
     }
 
     @Override
+    public synchronized void endPreviousPresenceCheck() {
+        if ((mWatchdog != null) && mIsPresent) {
+            if (DBG)
+                Log.d(
+                        TAG,
+                        "endPreviousPresenceCheck() - Presence check still active, need killing");
+            mIsPresent = false;
+            mWatchdog.endNoDisc();
+        }
+    }
+
+    @Override
     public synchronized boolean isPresent() {
         // Returns whether the tag is still in the field to the best
         // of our knowledge.
@@ -290,6 +312,7 @@ public class StNativeNfcTag implements TagEndpoint {
 
     @Override
     public boolean disconnect() {
+        if (DBG) Log.d(TAG, "disconnect()");
         boolean result = false;
         PresenceCheckWatchdog watchdog;
         synchronized (this) {
@@ -943,6 +966,34 @@ public class StNativeNfcTag implements TagEndpoint {
             // Tag is not NDEF yet, and found a formattable target,
             // so add formattable tech to tech list.
             addNdefFormatableTechnology(formattableHandle, formattableLibNfcType);
+        }
+
+        return ndefMsg;
+    }
+
+    public NdefMessage ReadNdef() {
+
+        Log.d(TAG, "ReadNdef- Searching for NfcCharging");
+        int[] ndefinfo = new int[2];
+        int status;
+        NdefMessage ndefMsg = null;
+        status = checkNdefWithStatus(ndefinfo);
+        if (status != 0) {
+            Log.d(TAG, "Check NDEF Failed - status = " + status);
+            return ndefMsg;
+        }
+
+        byte[] buff = readNdef();
+        if (buff != null && buff.length > 0) {
+            try {
+                ndefMsg = new NdefMessage(buff);
+            } catch (FormatException e) {
+                // Create an intent anyway, without NDEF messages
+                ndefMsg = null;
+            }
+        } else if (buff != null) {
+            // Empty buffer, unformatted tags fall into this case
+            ndefMsg = null;
         }
 
         return ndefMsg;

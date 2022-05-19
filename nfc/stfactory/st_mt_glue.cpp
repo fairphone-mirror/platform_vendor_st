@@ -22,6 +22,8 @@
 #include "NfcAdaptation.h"
 #include "SyncEvent.h"
 
+#include <math.h>
+
 /////////////////////////////////////
 
 #define CLF_ID 0x00
@@ -75,6 +77,23 @@
 
 #define MAX_NUM_EE 5
 
+typedef struct {
+  uint8_t data[30];
+  int length;
+} tJNI_ATR_INFO;
+enum RxEvtType { EvtTransmitData, EvtWtxRequest };
+
+static const uint8_t ESE_ADPU_GATE_ID = 0xF0;
+static const uint8_t EVT_SE_SOFT_RESET = 0x11;
+static const uint8_t EVT_TRANSMIT_DATA = 0x10;
+static const uint8_t ESE_ATR_REG_IDX = 0x01;
+static const uint8_t INVALID_BWI = 0xFF;
+static const uint8_t EVT_WTX_REQUEST = 0x11;
+static const uint8_t EVT_ATR = 0x12;
+
+static const uint16_t DEFAULT_TX_WAITING_TIME = 5000;
+static const unsigned int MAX_RESPONSE_SIZE = 1024;
+
 /*****************************************************************************
 **
 ** private variables and functions
@@ -95,6 +114,10 @@ static bool sPresenceConfirmed = false;  // result of the last presence check.
 static SyncEvent sNdefCheck;             // wait for rsult of ndef operation
 static tNFA_NDEF_DETECT sNdefStatus;
 static tNFA_STATUS sNdefResult;
+static SyncEvent sRawTransceiveSync;  // wait for rsult of transceive operation
+static uint8_t
+    sRawTransceiveResp[256];  // copy the first 256 bytes of last reply here
+static int sRawTransceiveRespLen;
 static SyncEvent sEeCheck;  // wait for rsult of ndef operation
 static tNFA_EE_CBACK_DATA sEeStatus;
 static bool sEeForcedRouting = false;
@@ -126,6 +149,7 @@ static SyncEvent sNfaHciClosePipeEvent;
 static SyncEvent sNfaHciDeletePipeEvent;
 static SyncEvent sNfaHciGetRegRspEvent;
 static SyncEvent sNfaHciEventRcvdEvent;
+static SyncEvent sTransceiveEvent;
 static SyncEvent sHciRspRcvdEvent;
 static SyncEvent sHotPlugEvent;
 static bool sIsInhibited = false;
@@ -140,6 +164,14 @@ static uint8_t sLlcpDiscoType;
 static uint8_t sLlcpBitrate;
 static tNFA_HANDLE sP2psHandle;
 static int current_rf_merge = 0;
+static uint8_t sApduGatePipeId = 0;
+static tJNI_ATR_INFO mAtrInfo;
+static uint8_t mBwi;
+static uint16_t mTxWaitingTime;
+static uint8_t sResponseData[MAX_RESPONSE_SIZE];
+static int
+    sActualResponseSize;  // number of bytes in the response received from
+static uint8_t sRxEvtType;
 
 static const uint8_t ESE_ID = 0xC0;
 static const uint8_t UICC_ID = 0x02;
@@ -405,6 +437,23 @@ static void nfaConnectionCallback(uint8_t connEvent,
       LOG(INFO) << StringPrintf("%s: NFA_DATA_EVT: status = 0x%X, len = %d",
                                 __FUNCTION__, eventData->status,
                                 eventData->data.len);
+      {
+        sRawTransceiveSync.start();
+        // Copy the data back
+        if (eventData->status != NFA_STATUS_OK) {
+          sRawTransceiveRespLen = -1;
+          sRawTransceiveResp[0] = eventData->status;
+        } else {
+          if (eventData->data.len > sizeof(sRawTransceiveResp))
+            sRawTransceiveRespLen = sizeof(sRawTransceiveResp);
+          else
+            sRawTransceiveRespLen = eventData->data.len;
+          memcpy(sRawTransceiveResp, eventData->data.p_data,
+                 sRawTransceiveRespLen);
+        }
+        sRawTransceiveSync.notifyOne();
+        sRawTransceiveSync.end();
+      }
       break;
 
     case NFA_SET_TAG_RO_EVT:  // Tag set as Read only -- we don t use this in
@@ -694,7 +743,7 @@ static void st_mt_glue_ee_cb(tNFA_EE_EVT event, tNFA_EE_CBACK_DATA *p_data) {
       }
       break;
 
-      SHOW_DETAIL_ONLY(NFA_EE_POWER_CTRL_EVT);
+      SHOW_DETAIL_AND_NOTIFY(NFA_EE_PWR_AND_LINK_CTRL_EVT);
       SHOW_DETAIL_AND_NOTIFY(NFA_EE_FORCE_ROUTING_EVT);
       SHOW_DETAIL_ONLY(NFA_EE_ADD_AID_EVT);
       SHOW_DETAIL_ONLY(NFA_EE_REMOVE_AID_EVT);
@@ -703,7 +752,7 @@ static void st_mt_glue_ee_cb(tNFA_EE_EVT event, tNFA_EE_CBACK_DATA *p_data) {
       SHOW_DETAIL_ONLY(NFA_EE_REMAINING_SIZE_EVT);
       SHOW_DETAIL_AND_NOTIFY(NFA_EE_SET_TECH_CFG_EVT);
       SHOW_DETAIL_AND_NOTIFY(NFA_EE_CLEAR_TECH_CFG_EVT);
-      SHOW_DETAIL_ONLY(NFA_EE_SET_PROTO_CFG_EVT);
+      SHOW_DETAIL_AND_NOTIFY(NFA_EE_SET_PROTO_CFG_EVT);
       SHOW_DETAIL_ONLY(NFA_EE_CLEAR_PROTO_CFG_EVT);
       SHOW_DETAIL_AND_NOTIFY(NFA_EE_UPDATED_EVT);
       SHOW_DETAIL_ONLY(NFA_EE_CONNECT_EVT);
@@ -889,6 +938,58 @@ static void st_mt_glue_hci_cb(tNFA_HCI_EVT event,
             }
           }
         }
+      } else if (eventData->registry.pipe == sApduGatePipeId) {
+        mAtrInfo.length = eventData->registry.data_len;
+
+        for (int g = 0; g < eventData->registry.data_len; g++) {
+          LOG_IF(INFO, nfc_debug_enabled)
+              << StringPrintf("%s: eventData->registry.reg_data[%d] = 0x%x",
+                              __FUNCTION__, g, eventData->registry.reg_data[g]);
+          mAtrInfo.data[g] = eventData->registry.reg_data[g];
+        }
+
+        // Try and get the BWI value in ATR response
+        {
+          uint8_t bwi_idx = 1, level = 1, nb_bit_set;
+
+          mBwi = INVALID_BWI;
+
+          while (level != 3)  // BWI is 4MSB of TB3
+          {
+            nb_bit_set = 0;
+            for (int i = 0; i < 4; i++)  // Check bitmap (T0 or TDi)
+            {
+              if (eventData->registry.reg_data[bwi_idx] & (0x10 << i)) {
+                nb_bit_set++;
+              }
+            }
+
+            // Check that there is a bitmap for next level until level 3, i.e
+            // there is a TDi
+            if (eventData->registry.reg_data[bwi_idx] & 0x80) {
+              level++;
+            } else
+              // No next level(TDi, i={1, 2}), exit
+              break;
+
+            bwi_idx += nb_bit_set;
+          }
+
+          if (level == 3)  // Level 3 reached
+          {
+            nb_bit_set = 0;
+            // Check if TA3 is here, is so, go next byte
+            if (eventData->registry.reg_data[bwi_idx] & 0x10) {
+              nb_bit_set++;
+            }
+            // TB3 here? BWI is in there. Update mBwi value.
+            if (eventData->registry.reg_data[bwi_idx] & 0x20) {
+              nb_bit_set++;
+              bwi_idx += nb_bit_set;
+              mBwi = (eventData->registry.reg_data[bwi_idx] & 0xF0) >> 4;
+            }
+          }
+        }
       }
 
       sNfaHciGetRegRspEvent.notifyOne();
@@ -929,6 +1030,45 @@ static void st_mt_glue_hci_cb(tNFA_HCI_EVT event,
         }
         sHotPlugEvent.notifyOne();
         sHotPlugEvent.end();
+      } else if ((eventData->rcvd_evt.evt_code == EVT_WTX_REQUEST) &&
+                 (eventData->rcvd_evt.pipe == sApduGatePipeId)) {
+        // Received EVT_WTR_REQUEST
+        LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s: NFA_HCI_EVENT_RCVD_EVT; EVT_WTX_REQUEST", __FUNCTION__);
+        sTransceiveEvent.start();
+        sRxEvtType = EvtWtxRequest;
+        sTransceiveEvent.notifyOne();
+        sTransceiveEvent.end();
+      } else if ((eventData->rcvd_evt.pipe == sApduGatePipeId) &&
+                 (eventData->rcvd_evt.evt_code == EVT_TRANSMIT_DATA)) {
+        LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s: NFA_HCI_EVENT_RCVD_EVT; data from APDU pipe", __FUNCTION__);
+        sTransceiveEvent.start();
+        sActualResponseSize = (eventData->rcvd_evt.evt_len > MAX_RESPONSE_SIZE)
+                                  ? MAX_RESPONSE_SIZE
+                                  : eventData->rcvd_evt.evt_len;
+        sRxEvtType = EvtTransmitData;
+
+        for (int i = 0; i < eventData->rcvd_evt.evt_len; i++) {
+          sResponseData[i] = eventData->rcvd_evt.p_evt_buf[i];
+        }
+
+        sTransceiveEvent.notifyOne();
+        sTransceiveEvent.end();
+      } else if ((eventData->rcvd_evt.pipe == sApduGatePipeId) &&
+                 (eventData->rcvd_evt.evt_code == EVT_ATR)) {
+        LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+            "%s: NFA_HCI_EVENT_RCVD_EVT; ATR from APDU pipe (rel12)",
+            __FUNCTION__);
+
+        mAtrInfo.length = eventData->rcvd_evt.evt_len;
+
+        for (int g = 0; g < eventData->rcvd_evt.evt_len; g++) {
+          LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s: eventData->rcvd_evt.p_evt_buf[%d] = 0x%x", __FUNCTION__, g,
+              eventData->rcvd_evt.p_evt_buf[g]);
+          mAtrInfo.data[g] = eventData->rcvd_evt.p_evt_buf[g];
+        }
       }
     } break;
 
@@ -1673,7 +1813,7 @@ int st_mt_glue_handle_events(int prescheck) {
             NFA_STATUS_OK) {
           if (st_mt_g_state->reader_cb) {
             (*st_mt_g_state->reader_cb)(RDR_NTF_FAIL, RDR_NTF_dataFAIL, 0, NULL,
-                                        0, 0);
+                                        0, 0, 0);
           }
           break;
         }
@@ -1890,9 +2030,12 @@ int st_mt_glue_handle_events(int prescheck) {
           }
 
           // call the callback.
-          LOG(INFO) << StringPrintf("%s: reader_cb(%d, %d, %02hhx, %02hhx)",
-                                    __FUNCTION__, t, d, mode, bitrate);
-          (*st_mt_g_state->reader_cb)(t, d, uidlen, uid, mode, bitrate);
+          LOG(INFO) << StringPrintf(
+              "%s: reader_cb(%d, %d, %02hhx, %02hhx, %02hhx)", __FUNCTION__, t,
+              d, mode, eventData->activated.activate_ntf.protocol, bitrate);
+          (*st_mt_g_state->reader_cb)(
+              t, d, uidlen, uid, mode,
+              eventData->activated.activate_ntf.protocol, bitrate);
         }
 
       } break;
@@ -1969,7 +2112,7 @@ int st_mt_glue_handle_events(int prescheck) {
           case ST_POLLING_TAG_CONNECTED: {
             if (st_mt_g_state->reader_cb) {
               (*st_mt_g_state->reader_cb)(
-                  RDR_NTF_DISCONNECT, RDR_NTF_dataDISCONNECT, 0, NULL, 0, 0);
+                  RDR_NTF_DISCONNECT, RDR_NTF_dataDISCONNECT, 0, NULL, 0, 0, 0);
             }
           } break;
 
@@ -2466,15 +2609,29 @@ static int activate_SEID(uint8_t se_id) {
           } else {
             int i = 0;
             while (i < 15) {
-              if (sNfaVSResp[4 + 12 * i + 5] & 0x01) {
+              if (sNfaVSResp[3 + 12 * i + 5] & 0x02) {
                 LOG(INFO) << StringPrintf(
-                    "%s: pipe %hhx, src hid %hhx gate %xxh -> dst hid %hhx "
-                    "gate %hhx, %s",
-                    __FUNCTION__, sNfaVSResp[4 + 12 * i + 4],
-                    sNfaVSResp[4 + 12 * i + 0], sNfaVSResp[4 + 12 * i + 1],
-                    sNfaVSResp[4 + 12 * i + 2], sNfaVSResp[4 + 12 * i + 3],
-                    sNfaVSResp[4 + 12 * i + 5] & 0x02 ? "opened"
+                    "%s: pipe %02hhx, src hid %02hhx gate %02hhx -> dst hid "
+                    "%02hhx "
+                    "gate %02hhx, %s",
+                    __FUNCTION__, sNfaVSResp[3 + 12 * i + 4],
+                    sNfaVSResp[3 + 12 * i + 0], sNfaVSResp[3 + 12 * i + 1],
+                    sNfaVSResp[3 + 12 * i + 2], sNfaVSResp[3 + 12 * i + 3],
+                    sNfaVSResp[3 + 12 * i + 5] & 0x04 ? "opened"
                                                       : " not opened");
+                if (sNfaVSResp[3 + 12 * i + 1] == ESE_ADPU_GATE_ID) {
+                  // save the pipe
+                  sApduGatePipeId = sNfaVSResp[3 + 12 * i + 4];
+                }
+              } else {
+                LOG(INFO) << StringPrintf(
+                    "%s: pipe %02hhx, src hid %02hhx gate %02hhx -> dst hid "
+                    "%02hhx "
+                    "gate %02hhx, %02hhx:%s",
+                    __FUNCTION__, sNfaVSResp[3 + 12 * i + 4],
+                    sNfaVSResp[3 + 12 * i + 0], sNfaVSResp[3 + 12 * i + 1],
+                    sNfaVSResp[3 + 12 * i + 2], sNfaVSResp[3 + 12 * i + 3],
+                    sNfaVSResp[3 + 12 * i + 5], "not created");
               }
               i++;
             }
@@ -2526,7 +2683,7 @@ static void deactivate_activeSE() {
 int st_mt_glue_startmode(  // ret value: 0 = success, 1: fail.
     int polling_period,    // use 0 for default.
     void (*reader_cb)(enum rdr_ntf_type t, enum rdr_ntf_data d, int uidlen,
-                      uint8_t *uid, uint8_t discotype,
+                      uint8_t *uid, uint8_t discotype, uint8_t proto,
                       uint8_t datarate),  // if ! NULL, starts reader mode and
                                           // calls this cb when notification of
                                           // tag (connect /disconnect /failure)
@@ -2842,6 +2999,22 @@ int st_mt_glue_startmode(  // ret value: 0 = success, 1: fail.
         }
         sHceEvent.end();
         sIsHceEnabled = true;
+
+        // Add routing entry for ISO-DEP otherwise DH is blocked by default.
+        {
+          SyncEventGuard guard(sEeCheck);
+
+          // Set routing for technologies_switch_on
+          stat = NFA_EeSetDefaultProtoRouting(0x00, NFA_PROTOCOL_MASK_ISO_DEP,
+                                              0, 0, 0, 0, 0);
+          if (stat == NFA_STATUS_OK) {
+            sEeCheck.wait();  // wait for NFA_EE_SET_TECH_CFG_EVT
+            stat = NFA_EeUpdateNow();
+            if (stat == NFA_STATUS_OK) {
+              sEeCheck.wait();  // wait for NFA_EE_UPDATED_EVT
+            }
+          }
+        }
       }
 
       if (sListeningMask & (NFA_TECHNOLOGY_MASK_F)) {
@@ -2928,7 +3101,6 @@ int st_mt_glue_startmode(  // ret value: 0 = success, 1: fail.
         (void)st_mt_glue_resetmode();  // deactivate if needed
         return 1;
       }
-#if 0
       LOG(INFO) << StringPrintf("%s: NFA_CeConfigureUiccListenTech, mask %x",
                                 __FUNCTION__, sListeningMask);
       // OK the SE is active now.
@@ -2958,7 +3130,6 @@ int st_mt_glue_startmode(  // ret value: 0 = success, 1: fail.
         }
       }
       sCeUiccListenCheck.end();
-#endif
 #if 0  // The below is the default anyway, let the FW deal with non-supported
        // techs set routing config
             LOG(INFO) << StringPrintf ("%s: NFA_EeSetDefaultTechRouting, mask %x", __FUNCTION__, sListeningMask);
@@ -3382,6 +3553,35 @@ int st_mt_glue_ndef_read(struct ndef_msg *msg) {
   memcpy(msg, &sNdefMessage, sizeof(struct ndef_msg));
   memset(&sNdefMessage, 0, sizeof(struct ndef_msg));
 
+  return 0;
+}
+
+int st_mt_glue_raw_transceive(uint8_t *bufSend, size_t bufSendLen,
+                              uint8_t *bufRecv, size_t *bufRecvLen) {
+  tNFA_STATUS status;
+
+  if (!sIsNfaEnabled) {
+    LOG(INFO) << StringPrintf("%s: NFC disabled", __FUNCTION__);
+    return 1;
+  }
+
+  sRawTransceiveSync.start(true);
+  status = NFA_SendRawFrame(bufSend, bufSendLen,
+                            NFA_DM_DEFAULT_PRESENCE_CHECK_START_DELAY);
+  if ((status != NFA_STATUS_OK) || (!sRawTransceiveSync.wait(1000))) {
+    LOG(INFO) << StringPrintf(
+        "%s: error sending or timeout waiting for data back", __FUNCTION__);
+    sRawTransceiveSync.end();
+    return -1;  // TIMEOUT or ERROR
+  }
+  sRawTransceiveSync.end();
+  if (sRawTransceiveRespLen < 0) {
+    LOG(INFO) << StringPrintf("%s: Received error status", __FUNCTION__);
+    return -1;  // ERROR
+  }
+  if (*bufRecvLen > (size_t)sRawTransceiveRespLen)
+    *bufRecvLen = sRawTransceiveRespLen;
+  if (*bufRecvLen) memcpy(bufRecv, sRawTransceiveResp, *bufRecvLen);
   return 0;
 }
 
@@ -3981,3 +4181,913 @@ int st_mt_glue_test_antenna_DIAG_MEAS(
 }
 
 // -----------------------------
+
+int st_mt_glue_getClfInfo(char *fw, char *hw, char *usn, char *pid) {
+  tNFA_STATUS status;
+  uint8_t getConfigCmd[] = {0x03, 0x00, 0x05, 0x01, 0x0};
+
+  if (!sIsNfaEnabled) {
+    LOG(INFO) << StringPrintf("%s: NFC disabled", __FUNCTION__);
+    return 1;
+  }
+
+  if (fw) {
+    sprintf(fw, "%02hhx.%02hhx.%02hhx%02hhx", sFwVersion[3], sFwVersion[2],
+            sFwVersion[1], sFwVersion[0]);
+  }
+
+  if (hw) {
+    sprintf(hw, "%02hhx.%02hhx", sHwVersion[1], sHwVersion[0]);
+  }
+
+  LOG(INFO) << StringPrintf("%s: Sending PROP_GET_CONFIG(MANUF)", __FUNCTION__);
+  sNfaVSEvent.start(true);
+  status = NFA_SendVsCommand(ST_OID, sizeof(getConfigCmd), getConfigCmd,
+                             st_mt_glue_nfaVsCb);
+
+  if (status != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+        status);
+    sNfaVSEvent.end();
+    return 1;
+  }
+
+  if (!sNfaVSEvent.wait(1000)) {
+    LOG(ERROR) << StringPrintf("%s: NFA_SendVsCommand() call without response",
+                               __FUNCTION__);
+    sNfaVSEvent.end();
+    return 1;
+  }
+  sNfaVSEvent.end();
+
+  if (sNfaVSStatus != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: NFA_SendVsCommand() CLF returned error=0x%X", __FUNCTION__,
+        sNfaVSStatus);
+    return 1;
+  }
+
+  if (usn) {
+    sprintf(usn, "%02hhx%02hhx%02hhx%02hhx%02hhx%02hhx%02hhx", sNfaVSResp[3],
+            sNfaVSResp[4], sNfaVSResp[5], sNfaVSResp[6], sNfaVSResp[7],
+            sNfaVSResp[8], sNfaVSResp[9]);
+  }
+
+  if (pid) {
+    sprintf(pid, "%02hhx%02hhx", sNfaVSResp[10], sNfaVSResp[11]);
+  }
+
+  return 0;
+}
+
+int st_mt_glue_apduGateOpen() {
+  tNFA_STATUS nfaStat;
+  uint8_t se_id = 0x82;
+  int res = 1;  // FAIL
+
+  LOG(INFO) << StringPrintf("%s: trying to activate eSE", __FUNCTION__);
+  sApduGatePipeId = 0;
+
+  se_id = get_SEID_for_se(st_mt_state::CE_eSE);
+  if (!se_id) {
+    LOG(ERROR) << StringPrintf("%s: eSE not supported", __FUNCTION__);
+    return 1;
+  }
+
+  res = activate_SEID(se_id);
+  if (res != 0) {
+    LOG(ERROR) << StringPrintf(
+        "%s: EE was not activated, so we cannot read CPLC", __FUNCTION__);
+    return 1;
+  }
+
+  // SE is active, now check APDU gate exists
+  if (sApduGatePipeId == 0) {
+    LOG(ERROR) << StringPrintf("%s: EE APDU gate not found", __FUNCTION__);
+    return 1;
+  }
+
+  // Add static pipe to accept notify pipe created from NFCC at eSE initial
+  // activation
+
+  nfaStat = NFA_HciAllocGate(sHciHandle, 0xF0);
+
+  if (nfaStat != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: Couldn't allocate APDU gate %02X; error=0x%X", __FUNCTION__, 0xf0,
+        nfaStat);
+
+    return 1;
+  }
+
+  // Add static pipe
+  nfaStat =
+      NFA_HciAddStaticPipe(sHciHandle, 0xc0, ESE_ADPU_GATE_ID, sApduGatePipeId);
+  if (nfaStat != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: Couldn't add static pipe for APDU gate; error=0x%X", __FUNCTION__,
+        nfaStat);
+
+    return 1;
+  }
+
+  // Sent EVT_SE_SOFT_RESET to eSE => no answer awaited
+  nfaStat = NFA_HciSendEvent(sHciHandle, sApduGatePipeId, EVT_SE_SOFT_RESET, 0,
+                             NULL, sizeof(sResponseData), sResponseData, 0);
+  if (nfaStat != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: failed transmitting EVT_SE_SOFT_RESET to eSE; error=0x%X",
+        __FUNCTION__, nfaStat);
+    return 1;
+  }
+
+  // Get ATR bytes
+  sNfaHciGetRegRspEvent.start();
+  memset(&mAtrInfo, 0, sizeof(mAtrInfo));
+  nfaStat = NFA_HciGetRegistry(sHciHandle, sApduGatePipeId, ESE_ATR_REG_IDX);
+  if (nfaStat != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf(
+        "%s: failed getting ATR bytes from APDU gate; error=0x%X", __FUNCTION__,
+        nfaStat);
+    sNfaHciGetRegRspEvent.end();
+    return 1;
+  }
+  sNfaHciGetRegRspEvent.wait();  // Wait for ATR value
+  sNfaHciGetRegRspEvent.end();   // Wait for ATR value
+
+  mTxWaitingTime = DEFAULT_TX_WAITING_TIME;
+  if (mBwi != INVALID_BWI) {
+    /* NCI 2.0 - Begin */
+    mTxWaitingTime = (0x1 << mBwi) * 100;        // in ms
+    mTxWaitingTime = (mTxWaitingTime * 10) / 3;  // eSE clock may run at 30%
+    /* NCI 2.0 - End */
+    LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s: Waiting time value for transceiving on APDU gate is %d ms",
+        __FUNCTION__, mTxWaitingTime);
+  } else {
+    LOG(ERROR) << StringPrintf(
+        "%s: Error in getting Waiting time value for transceiving on APDU "
+        "gate, use default (5000 ms)",
+        __FUNCTION__);
+  }
+
+  sEeCheck.start(true);
+  nfaStat = NFA_EePowerAndLinkCtrl(se_id, 0x03);
+  if (sEeCheck.wait(500) == false)  // wait for NFA_EE_MODE_SET_EVT
+  {
+    LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s: timeout waiting for NFA_EE_PWR_AND_LINK_CTRL_EVT", __FUNCTION__);
+  }
+  sEeCheck.end();
+
+  return 0;
+}
+
+int st_mt_glue_apduGateClose() {
+  tNFA_STATUS nfaStat;
+  uint8_t se_id = 0x82;
+
+  se_id = get_SEID_for_se(st_mt_state::CE_eSE);
+  if (!se_id) {
+    LOG(ERROR) << StringPrintf("%s: eSE not supported", __FUNCTION__);
+    return 1;
+  }
+
+  // now close APDU gate
+  sEeCheck.start(true);
+  nfaStat = NFA_EePowerAndLinkCtrl(se_id, 0x00);
+  if (sEeCheck.wait(500) == false)  // wait for NFA_EE_MODE_SET_EVT
+  {
+    LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s: timeout waiting for NFA_EE_PWR_AND_LINK_CTRL_EVT", __FUNCTION__);
+  }
+  sEeCheck.end();
+
+  // deactivate the eSE
+  deactivate_activeSE();
+
+  return 0;
+}
+
+int st_mt_glue_apduGateGetAtr(size_t *atrlen, uint8_t *atr) {
+  size_t ret = mAtrInfo.length;
+  if (*atrlen < ret) ret = *atrlen;
+  *atrlen = ret;
+  if (ret) memcpy(atr, mAtrInfo.data, ret);
+  return 0;
+}
+
+int st_mt_glue_apduGateTransmit(size_t capdulen, uint8_t *capdu,
+                                size_t *rapdulen, uint8_t *rapdu) {
+  tNFA_STATUS nfaStat;
+
+  sTransceiveEvent.start();
+  sActualResponseSize = 0;
+  memset(sResponseData, 0, sizeof(sResponseData));
+  nfaStat = NFA_HciSendEvent(sHciHandle, sApduGatePipeId, EVT_TRANSMIT_DATA,
+                             capdulen, capdu, *rapdulen, rapdu, 0);
+  if (nfaStat == NFA_STATUS_OK) {
+    do  // Wait for a EVT_TRANSMIT_DATA or timeout to exit. If rx
+        // EVT_WTX_REQUEST before timeout, restart timer.
+    {
+      bool waitOk = sTransceiveEvent.wait(mTxWaitingTime);
+      if (waitOk == false)  // timeout occurs
+      {
+        LOG(ERROR) << StringPrintf(
+            "%s: APDU gate, EVT_TRANSMIT_DATA wait response timeout",
+            __FUNCTION__);
+        sTransceiveEvent.end();
+        return 1;
+      }
+    } while (sRxEvtType != EvtTransmitData);
+  } else {
+    LOG(ERROR) << StringPrintf("%s: fail send data; error=0x%X", __FUNCTION__,
+                               nfaStat);
+    sTransceiveEvent.end();
+    return 1;
+  }
+
+  if ((size_t)sActualResponseSize < *rapdulen) *rapdulen = sActualResponseSize;
+  memcpy(rapdu, sResponseData, *rapdulen);
+
+  sTransceiveEvent.end();
+
+  return 0;
+}
+
+int st_mt_glue_getEseCPLC(char *cplc) {
+  int ret;
+  uint8_t rapdu[512];
+  size_t rapdulen;
+
+  ret = st_mt_glue_apduGateOpen();
+  if (ret != 0) {
+    LOG(ERROR) << StringPrintf("%s: Cannot open APDU gate", __FUNCTION__);
+    return ret;
+  }
+
+  // APDU gate is open, do the transceives to read CPLC
+
+  // 00A40400 08 A000000151000000
+  uint8_t xmitBufferSelect[] = {0x00, 0xA4, 0x04, 0x00, 0x08, 0xA0, 0x00,
+                                0x00, 0x01, 0x51, 0x00, 0x00, 0x00};
+
+  rapdulen = sizeof(rapdu);
+  ret = st_mt_glue_apduGateTransmit(sizeof(xmitBufferSelect), xmitBufferSelect,
+                                    &rapdulen, rapdu);
+  if (ret != 0) {
+    LOG(ERROR) << StringPrintf("%s: APDU gate, Select ISD failed (ret)",
+                               __FUNCTION__);
+    return ret;
+  }
+  if (rapdu[rapdulen - 2] != 0x90) {
+    LOG(ERROR) << StringPrintf("%s: APDU gate, Select ISD failed (SW)",
+                               __FUNCTION__);
+    return 1;
+  }
+
+  // 80CA9F7F00
+  rapdulen = sizeof(rapdu);
+  uint8_t xmitBufferGetCplc[] = {0x80, 0xCA, 0x9F, 0x7F, 0x00};
+
+  ret = st_mt_glue_apduGateTransmit(sizeof(xmitBufferGetCplc),
+                                    xmitBufferGetCplc, &rapdulen, rapdu);
+  if (ret != 0) {
+    LOG(ERROR) << StringPrintf("%s: APDU gate, get data failed", __FUNCTION__);
+    LOG(ERROR) << StringPrintf("%s: ret = %d", __FUNCTION__, ret);
+    return ret;
+  }
+  if (rapdu[rapdulen - 2] != 0x90) {
+    LOG(ERROR) << StringPrintf("%s: APDU gate, get data failed", __FUNCTION__);
+    LOG(ERROR) << StringPrintf("%s: rapdulen=%zx rapdu[rapdulen - 2]=%02hhx",
+                               __FUNCTION__, rapdulen, rapdu[rapdulen - 2]);
+    return 1;
+  }
+  // Read the CPLC:
+  if (rapdu[0] == 0x9F && rapdu[1] == 0x7f) {
+    if (rapdu[2] != 42) {
+      LOG(ERROR) << "CPLC with invalid length != 42";
+      return 1;
+    }
+    for (int i = 0; i < 42; i++) {
+      sprintf(cplc + 2 * i, "%02hhx", rapdu[3 + i]);
+    }
+  } else {
+    LOG(ERROR) << StringPrintf(
+        "Got unexpected data: %02hhx%02hhx%02hhx%02hhx%02hhx%02hhx%02hhx",
+        rapdu[0], rapdu[1], rapdu[2], rapdu[3], rapdu[4], rapdu[5], rapdu[6]);
+    return 1;
+  }
+
+  // Done
+  ret = st_mt_glue_apduGateClose();
+  if (ret != 0) {
+    LOG(ERROR) << StringPrintf("%s: Cannot close APDU gate", __FUNCTION__);
+    return ret;
+  }
+
+  return 0;
+}
+
+#define OID_ST_VS_CMD 0x02
+
+static float clk_freq_in = -1;
+static uint32_t rftop_fracnpll_cfg1;
+static float evna_if;
+bool isSt54j = false;
+bool isSt21j = false;
+
+static int eVNA_do_measure(int index, int *result) {
+  uint8_t NciVnaCmd[] = {0xB9, 0x40, 0x00, 0x60, 0xC0, 0x7F, 0xFF,
+                         0xFF, 0x00, 0x5A, 0x00, 0x0F, 0x3E};
+  tNFA_STATUS status;
+
+  float target_freq;  // MHz
+  uint32_t N, FRAC, FRANCNPLL_CFG1;
+  uint8_t i, j = 3;
+  uint32_t RFTOP_FRACNPLL_CFG1 = rftop_fracnpll_cfg1;
+  int coef = 64;
+
+  *result = 0;
+
+  if (isSt21j) {
+    coef = 32;
+    // B9 400055B4 FFFF3F00 BAAF071E
+    NciVnaCmd[3] = 0x55;
+    NciVnaCmd[4] = 0xB4;
+    NciVnaCmd[5] = 0xFF;
+    NciVnaCmd[7] = 0x3F;
+  }
+
+  // Prepare the command to measure at freq (12.280 + index * 0x01)
+  target_freq = 12.280 + (0.01 * (float)index);
+  LOG(INFO) << StringPrintf("%s: measure for idx %d, freq %f", __func__, index,
+                            target_freq);
+
+  N = ((coef * target_freq) / (evna_if * clk_freq_in));
+  FRAC = round((((coef * target_freq) / (evna_if * clk_freq_in)) - N) * 65536);
+  FRANCNPLL_CFG1 = (RFTOP_FRACNPLL_CFG1 & 255) + (N << 8) + (FRAC << 15);
+  if (isSt21j)
+    FRANCNPLL_CFG1 = (RFTOP_FRACNPLL_CFG1 & 255) + (N << 8) + (FRAC << 16);
+
+  for (i = 9; i < 13; i++) {
+    NciVnaCmd[i] = (FRANCNPLL_CFG1 >> (8 * j)) & 0xff;
+    j--;
+  }
+
+  // send this command
+  {
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(NciVnaCmd), NciVnaCmd,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to run VNA", __func__);
+      return 1;
+    }
+  }
+
+  // now read result
+  if (isSt54j) {
+    uint8_t NciVnaCmdResult[] = {0xC3, 0x00, 0x00};
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(NciVnaCmdResult),
+                               NciVnaCmdResult, st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to run VNA", __func__);
+      return 1;
+    }
+  }
+  if (isSt21j) {
+    uint8_t NciVnaCmdResult[] = {0xB5};
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(NciVnaCmdResult),
+                               NciVnaCmdResult, st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to run VNA", __func__);
+      return 1;
+    }
+  }
+
+  // Parse the result
+  if (isSt54j) {
+    int CombinedCh_resi;
+
+    // We use combined Q
+    CombinedCh_resi = ((sNfaVSResp[10] & 0xFF) << 8) | (sNfaVSResp[11] & 0xFF);
+    if (CombinedCh_resi > 511) CombinedCh_resi -= 1024;
+    *result = (-320 * sNfaVSResp[9]) + CombinedCh_resi;
+    LOG(INFO) << StringPrintf("%s: measured Q: %d", __func__, *result);
+  }
+  if (isSt21j) {
+    // ADC reading
+    *result = (sNfaVSResp[0] << 8) + sNfaVSResp[1];
+  }
+
+  return 0;
+}
+
+int st_mt_glue_eVNA(uint32_t *f) {
+  uint8_t abSetHwConfig[] = {
+      0x04, 0x00, 0x02, 0x01, 0x00, 0x24, 0x80, 0xD2, 0x06, 0x13, 0x88,
+      0x01, 0xF4, 0x04, 0x00, 0x10, 0x10, 0xFF, 0x08, 0x02, 0x03, 0x02,
+      0x00, 0x07, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC8, 0x04, 0x09};
+  tNFA_STATUS status;
+
+  uint8_t RFO_RW_save = 0;
+  uint8_t RFO_TD_save = 0;
+  uint8_t RFO_CE_save = 0;
+  bool need_disable_dpc = false;
+  int loops;
+
+  isSt54j = (sHwVersion[1] == 0x05);
+  isSt21j = (sHwVersion[1] == 0x04);
+
+  if (!isSt54j && !isSt21j) {
+    // may add later
+    LOG(ERROR) << StringPrintf("%s: ST21NFCJ/ST54J only", __FUNCTION__);
+    return -1;
+  }
+
+  if (!sIsNfaEnabled) {
+    LOG(INFO) << StringPrintf("%s: NFC disabled", __FUNCTION__);
+    return 1;
+  }
+
+  // Set DPC bit enabled.
+  {
+    uint8_t abGetHwConfig[] = {0x03, 0x00, 0x02, 0x01, 0x00};
+    // Read HW_CONFIG
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(OID_ST_VS_CMD, sizeof(abGetHwConfig),
+                               abGetHwConfig, st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to read HW_CONFIG", __func__);
+      return 1;
+    }
+    if (sNfaVSResp[2] != 0x24) {
+      LOG(ERROR) << StringPrintf("%s: Unexpected length of HW_CONFIG",
+                                 __func__);
+      return 1;
+    }
+
+    // save the clock freq configured
+    clk_freq_in = 0;
+    switch (sNfaVSResp[3 + 2]) {
+      case 0x00:
+        if (isSt54j) clk_freq_in = 24.576;
+        break;
+      case 0x03:
+        clk_freq_in = 24;
+        break;
+      case 0x04:
+        clk_freq_in = 26;
+        break;
+      case 0x05:
+        if (isSt21j) clk_freq_in = 27.12;
+        break;
+      case 0x06:
+        clk_freq_in = 38.4;
+        break;
+      case 0x08:
+        if (isSt54j) clk_freq_in = 48;
+        break;
+      case 0x09:
+        if (isSt54j) clk_freq_in = 52;
+        if (isSt21j) clk_freq_in = 48;
+        break;
+      case 0x0A:
+        if (isSt54j) clk_freq_in = 76.8;
+        if (isSt21j) clk_freq_in = 52;
+        break;
+      case 0x0D:
+        if (isSt54j) clk_freq_in = 19.2;
+        if (isSt21j) clk_freq_in = 13.56;
+        break;
+      case 0x0E:
+        if (isSt54j) clk_freq_in = 27.12;
+        if (isSt21j) clk_freq_in = 19.2;
+        break;
+    }
+    if (!clk_freq_in) {
+      LOG(ERROR) << StringPrintf("%s: Invalid clock setting in HW_CONFIG",
+                                 __func__);
+      return 1;
+    }
+
+    // Prepare the write command
+    memcpy(abSetHwConfig + 6, sNfaVSResp + 3, 0x24);
+
+    if ((abSetHwConfig[6 + 18] & 0x01) == 0x00) {
+      // DPC was disabled, enable it
+      LOG(INFO) << "Enabling DPC";
+      need_disable_dpc = true;
+
+      // enable DPC bit
+      abSetHwConfig[6 + 18] |= 0x01;
+
+      // Write HW_CONFIG
+      sNfaVSEvent.start(true);
+      status = NFA_SendVsCommand(OID_ST_VS_CMD, sizeof(abSetHwConfig),
+                                 abSetHwConfig, st_mt_glue_nfaVsCb);
+      if (status != NFA_STATUS_OK) {
+        LOG(ERROR) << StringPrintf(
+            "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+            status);
+        sNfaVSEvent.end();
+        return 1;
+      }
+
+      sNfaVSEvent.wait();
+      sNfaVSEvent.end();
+      if (sNfaVSStatus != NFA_STATUS_OK) {
+        LOG(ERROR) << StringPrintf("%s: Failed to write HW_CONFIG", __func__);
+        return 1;
+      }
+    }
+  }
+
+  // RF field ON
+  {
+    uint8_t param_on[] = {PROP_TEST_FIELD, PROP_TEST_FIELD_ON};
+
+    LOG(INFO) << StringPrintf("%s: Sending TX ON command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(param_on), param_on,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to turn the field ON", __func__);
+      return 1;
+    }
+  }
+
+  // Read RfTop_FracnPll_Cfg1
+  {
+    uint8_t GetRfTop_FracnPll_Cfg1[] = {0xB8, 0x40, 0x00, 0x60, 0xC0};
+
+    if (isSt21j) {
+      // Overwrite the address : B8 400055B4
+      GetRfTop_FracnPll_Cfg1[3] = 0x55;
+      GetRfTop_FracnPll_Cfg1[4] = 0xB4;
+    }
+
+    LOG(INFO) << StringPrintf("%s: Sending get fracnpll command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(GetRfTop_FracnPll_Cfg1),
+                               GetRfTop_FracnPll_Cfg1, st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to get fracnpll", __func__);
+      return 1;
+    }
+    rftop_fracnpll_cfg1 = (sNfaVSResp[0] << 24 | sNfaVSResp[1] << 16 |
+                           sNfaVSResp[2] << 8 | sNfaVSResp[3]);
+  }
+
+  /* Populate if */
+  evna_if = ((rftop_fracnpll_cfg1 & 0x0000000F) < 7) ? 1 : 2;
+  if (isSt21j) {
+    evna_if = ((rftop_fracnpll_cfg1 & 0x0000000F) < 7)
+                  ? 1
+                  : (((rftop_fracnpll_cfg1 & 0x0000000F) > 11) ? 2 : 0.5);
+  }
+
+  LOG(INFO) << StringPrintf("%s: Freq in %f, IF %f, RFO PLL Cfg1 0x%08X",
+                            __func__, clk_freq_in, evna_if,
+                            rftop_fracnpll_cfg1);
+
+  // Let the chip warm up a bit
+  usleep(500000);
+
+  // Backup RFO
+  {
+    uint8_t GetRfo[] = {0xB8, 0x40, 0x00, 0x6D, 0x30};
+    if (isSt21j) {
+      GetRfo[3] = 0x64;
+      GetRfo[4] = 0xA4;
+    }
+
+    LOG(INFO) << StringPrintf("%s: Sending get RFO command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(GetRfo), GetRfo,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to get RFO", __func__);
+      return 1;
+    }
+    RFO_RW_save = sNfaVSResp[1];
+    RFO_TD_save = sNfaVSResp[2];
+    RFO_CE_save = sNfaVSResp[3];  // also for 21J
+  }
+
+  // Set RFO FF FF FF
+  {
+    uint8_t SetRfo[] = {0xB9, 0x40, 0x00, 0x6D, 0x30, 0x00, 0xFF,
+                        0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF};
+    if (isSt21j) {
+      SetRfo[3] = 0x64;
+      SetRfo[4] = 0xA4;
+      SetRfo[6] = 0x00;
+      SetRfo[7] = 0x00;
+    }
+
+    LOG(INFO) << StringPrintf("%s: Sending set RFO command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(SetRfo), SetRfo,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to set RFO", __func__);
+      return 1;
+    }
+  }
+
+  // Now do the eVNA measures themselves, we do 3 times to average.
+  for (loops = 0; loops < 3; loops++) {
+    uint32_t freq_found = 0;
+    {
+      // We search the combined Q (54J) or ADC (21J) extremum in the range
+      // [ 12.280MHz, 14.840 MHz] We use raw value for the ranges limits and
+      // smoothed value for interim values (1/4 prev + 1/2 measured + 1/4 next).
+      // We reduce the range in half and double the granularity at each step
+      // until we have 10kHz steps. Round 1: measure at 12.280, 12.920,
+      // 13.560, 14.200, 14.840 search the extremum, for example we find 13.560:
+      // Round 2: measure at 12.920, 13.240, 13.560, 13.880, 14.200 -- actually
+      // we only need 2 measures. search extremum an continue.
+      int raw_val[257];  // 0: 12.280, 256: 14.840
+      int center = 128;
+      int step = 64;
+      int i;  // for loops
+      enum {
+        SEARCH_UNKNOWN,
+        SEARCH_MIN,
+        SEARCH_MAX
+      } search_type = SEARCH_UNKNOWN;
+
+      memset(raw_val, 0, sizeof(raw_val));
+
+      // measure at the extremes of the range and the center to find the trend,
+      // so we know if we look for min or max. 0, 128, 256
+      if (eVNA_do_measure(0, &raw_val[0]) != 0) {
+        LOG(ERROR) << "eVNA failed";
+        return 1;
+      }
+      if (eVNA_do_measure(256, &raw_val[256]) != 0) {
+        LOG(ERROR) << "eVNA failed";
+        return 1;
+      }
+      if (eVNA_do_measure(128, &raw_val[128]) != 0) {
+        LOG(ERROR) << "eVNA failed";
+        return 1;
+      }
+
+      if ((raw_val[0] > raw_val[128]) && (raw_val[128] < raw_val[256])) {
+        search_type = SEARCH_MIN;
+      } else if ((raw_val[0] < raw_val[128]) && (raw_val[128] > raw_val[256])) {
+        search_type = SEARCH_MAX;
+      } else {
+        LOG(ERROR) << StringPrintf("%s: Failed to find search direction",
+                                   __func__);
+        return 1;
+      }
+
+      while (step >= 1) {
+        int smoothed[5];
+        int s, m;
+
+        // measure center - 2 steps, center - step, center, center + step,
+        // center + 2 steps.
+        for (i = center - (2 * step); i <= center + (2 * step); i += step) {
+          if (raw_val[i] == 0) {
+            // do the measure, we don t have it yet
+            if (eVNA_do_measure(i, &raw_val[i]) != 0) {
+              LOG(ERROR) << "eVNA failed";
+              return 1;
+            }
+          }
+        }
+        // Fill the smoothed array. We could make a loop but the code becomes
+        // hard to read.
+        smoothed[0] =
+            (raw_val[center - (2 * step)] * 3 + raw_val[center - step]) / 4;
+        smoothed[1] = ((raw_val[center - (2 * step)] + raw_val[center]) / 2 +
+                       raw_val[center - step]) /
+                      2;
+        smoothed[2] = ((raw_val[center - step] + raw_val[center + step]) / 2 +
+                       raw_val[center]) /
+                      2;
+        smoothed[3] = ((raw_val[center] + raw_val[center + (2 * step)]) / 2 +
+                       raw_val[center + step]) /
+                      2;
+        smoothed[4] =
+            (raw_val[center + (2 * step)] * 3 + raw_val[center + step]) / 4;
+
+        // search the index of the extremum in smoothed.
+        m = smoothed[0];
+        s = 0;
+        for (i = 1; i < 5; i++) {
+          if ((search_type == SEARCH_MIN) && (smoothed[i] < m)) {
+            m = smoothed[i];
+            s = i;
+          } else if ((search_type == SEARCH_MAX) && (smoothed[i] > m)) {
+            m = smoothed[i];
+            s = i;
+          }
+        }
+        LOG(INFO) << StringPrintf("%s: step %d, local extremum: #%d %d (%d)",
+                                  __func__, step, s, center + (s - 2) * step,
+                                  m);
+
+        // are we at the limit of our range?
+        if ((s == 0) && (center - (2 * step) == 0)) {
+          s = 1;
+        } else if ((s == 4) && (center + (2 * step) == 256)) {
+          s = 3;
+        }
+
+        // go to next round.
+        center += (s - 2) * step;
+        if (step == 1) break;
+        step /= 2;
+      }
+
+      for (i = 0; i <= 256; i++) {
+        if (raw_val[i] != 0) {
+          LOG(INFO) << StringPrintf("%s: DATA idx %d freq %d measure %d",
+                                    __func__, i, 12280 + i * 10, raw_val[i]);
+        }
+      }
+
+      freq_found = 12280 + center * 10;
+    }
+    LOG(INFO) << StringPrintf("%s: Round %d, frequency found: %u", __func__,
+                              loops, freq_found);
+    *f += freq_found;
+  }
+  *f /= loops;  // we return the average
+  LOG(INFO) << StringPrintf("%s: Avg frequency found: %u", __func__, *f);
+
+  // Done. Set back field off
+  {
+    uint8_t param_off[] = {PROP_TEST_FIELD, PROP_TEST_FIELD_OFF};
+
+    LOG(INFO) << StringPrintf("%s: Sending TX OFF command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(param_off), param_off,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to turn the field OFF", __func__);
+      return 1;
+    }
+  }
+
+  if (need_disable_dpc) {
+    // DPC was disabled, enable it
+    LOG(INFO) << "Disabling DPC";
+
+    // Clear DPC bit
+    abSetHwConfig[6 + 18] &= ~0x01;
+
+    // Write HW_CONFIG
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(OID_ST_VS_CMD, sizeof(abSetHwConfig),
+                               abSetHwConfig, st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to write HW_CONFIG", __func__);
+      return 1;
+    }
+  }
+
+  // Restore RFO
+  {
+    uint8_t SetRfo[] = {0xB9,        0x40,        0x00,       0x6D, 0x30,
+                        0x00,        0xFF,        0xFF,       0xFF, 0x00,
+                        RFO_RW_save, RFO_TD_save, RFO_CE_save};
+    if (isSt21j) {
+      SetRfo[3] = 0x64;
+      SetRfo[4] = 0xA4;
+      SetRfo[6] = 0x00;
+      SetRfo[7] = 0x00;
+    }
+
+    LOG(INFO) << StringPrintf("%s: Sending set RFO command", __FUNCTION__);
+    sNfaVSEvent.start(true);
+    status = NFA_SendVsCommand(ST_OID_TEST, sizeof(SetRfo), SetRfo,
+                               st_mt_glue_nfaVsCb);
+    if (status != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf(
+          "%s: NFA_SendVsCommand() call failed; error=0x%X", __FUNCTION__,
+          status);
+      sNfaVSEvent.end();
+      return 1;
+    }
+
+    sNfaVSEvent.wait();
+    sNfaVSEvent.end();
+    if (sNfaVSStatus != NFA_STATUS_OK) {
+      LOG(ERROR) << StringPrintf("%s: Failed to set RFO", __func__);
+      return 1;
+    }
+  }
+
+  return 0;
+}

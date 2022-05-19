@@ -14,20 +14,76 @@
  * limitations under the License.
  */
 
-#ifndef JNI_INVOCATION_H_included
-#define JNI_INVOCATION_H_included
+#pragma once
 
-#include <jni.h>
-#include "module_api.h"
+#include <sys/cdefs.h>
 
+#include <stdbool.h>
+
+__BEGIN_DECLS
+
+/*
+ * The JNI invocation API exists to allow a choice of library responsible for
+ * managing virtual machines.
+ */
+
+/*
+ * Opaque structure used to hold JNI invocation internal state.
+ */
 struct JniInvocationImpl;
 
-MODULE_API struct JniInvocationImpl* JniInvocationCreate();
-MODULE_API void JniInvocationDestroy(struct JniInvocationImpl* instance);
-MODULE_API int JniInvocationInit(struct JniInvocationImpl* instance,
-                                 const char* library);
-MODULE_API const char* JniInvocationGetLibrary(const char* library,
-                                               char* buffer);
+/*
+ * Creates an instance of a JniInvocationImpl.
+ */
+struct JniInvocationImpl* JniInvocationCreate();
+
+/*
+ * Associates a library with a JniInvocationImpl instance. The library should
+ * export C symbols for JNI_GetDefaultJavaVMInitArgs, JNI_CreateJavaVM and
+ * JNI_GetDefaultJavaVMInitArgs.
+ *
+ * The specified |library| should be the filename of a shared library. The
+ * |library| is opened with dlopen(3).
+ *
+ * If there is an error opening the specified |library|, then function will
+ * fallback to the default library "libart.so". If the fallback library is
+ * successfully used then a warning is written to the Android log buffer. Use of
+ * the fallback library is not considered an error.
+ *
+ * If the fallback library cannot be opened or the expected symbols are not
+ * found in the library opened, then an error message is written to the Android
+ * log buffer and the function returns 0.
+ *
+ * Returns true on success, false otherwise.
+ */
+bool JniInvocationInit(struct JniInvocationImpl* instance, const char* library);
+
+/*
+ * Release resources associated with JniInvocationImpl instance.
+ */
+void JniInvocationDestroy(struct JniInvocationImpl* instance);
+
+/*
+ * Gets the default library for JNI invocation. The default library is
+ * "libart.so". This value may be overridden for debuggable builds using the
+ * persist.sys.dalvik.vm.lib.2 system property.
+ *
+ * The |library| argument is the preferred library to use on debuggable builds
+ * (when ro.debuggable=1). If the |library| argument is nullptr, then the system
+ * preferred value will be queried from persist.sys.dalvik.vm.lib.2 if the
+ * caller has provided |buffer| argument.
+ *
+ * The |buffer| argument is used for reading system properties in debuggable
+ * builds. It is optional, but should be provisioned to be PROP_VALUE_MAX bytes
+ * if provided to ensure it is large enough to hold a system property.
+ *
+ * Returns the filename of the invocation library determined from the inputs and
+ * system properties. The returned value may be |library|, |buffer|, or a
+ * pointer to a string constant "libart.so".
+ */
+const char* JniInvocationGetLibrary(const char* library, char* buffer);
+
+__END_DECLS
 
 #ifdef __cplusplus
 
@@ -44,7 +100,7 @@ class JniInvocation final {
 
   ~JniInvocation() { JniInvocationDestroy(impl_); }
 
-  // Initialize JNI invocation API. library should specifiy a valid
+  // Initialize JNI invocation API. library should specify a valid
   // shared library for opening via dlopen providing a JNI invocation
   // implementation, or null to allow defaulting via
   // persist.sys.dalvik.vm.lib.
@@ -64,16 +120,7 @@ class JniInvocation final {
   JniInvocation(const JniInvocation&) = delete;
   JniInvocation& operator=(const JniInvocation&) = delete;
 
-  static const char* GetLibrary(
-      const char* library, char* buffer, bool (*is_debuggable)(),
-      int (*get_library_system_property)(char* buffer));
-
   JniInvocationImpl* impl_;
-
-  friend class JNIInvocation_Debuggable_Test;
-  friend class JNIInvocation_NonDebuggable_Test;
 };
 
 #endif  // __cplusplus
-
-#endif  // JNI_INVOCATION_H_included

@@ -26,6 +26,13 @@ endif
 STFACTORY_SRC_FILES :=  \
 	st_mt_glue.cpp  \
 	st_factorytest.cpp \
+	SpiLayerComm.cpp \
+	SpiLayerDriver.cpp \
+	SpiLayerInterface.cpp \
+	Utils.cpp \
+	Atp.cpp \
+	Tpdu.cpp \
+	Iso13239CRC.cpp \
 
 
 STFACTORY_SHARED_LIBRARIES := \
@@ -33,7 +40,7 @@ STFACTORY_SHARED_LIBRARIES := \
 	libutils \
 	liblog \
 	libchrome \
-    	libbase \
+    libbase \
 
 STFACTORY_STATIC_LIBRARIES := libxml2
 
@@ -70,7 +77,9 @@ FACTORYDEMO_SRC_FILES := st_factorydemo.c
 
 LOCAL_SRC_FILES := $(FACTORYDEMO_SRC_FILES)
 
-LOCAL_SHARED_LIBRARIES := libstfactory
+LOCAL_SHARED_LIBRARIES := \
+ 	 liblog \
+	 libstfactory
 
 LOCAL_MODULE := stfactorydemo
 LOCAL_MODULE_TAGS := optional
@@ -126,9 +135,28 @@ LOCAL_SRC_FILES := $(FACTORYDEMO_SRC_FILES)
 LOCAL_CFLAGS += $(STFACTORY_CFLAGS) -DVENDOR_VERSION
 
 LOCAL_SHARED_LIBRARIES := \
+	 liblog \
      libstfactory-vendor
 
 LOCAL_MODULE := stfactorydemo-vendor
+LOCAL_MODULE_TAGS := optional
+LOCAL_PROPRIETARY_MODULE := true
+LOCAL_MODULE_OWNER := st
+
+include $(BUILD_EXECUTABLE)
+
+include $(CLEAR_VARS)
+
+LOCAL_SRC_FILES := $(FACTORYDEMO_SRC_FILES)
+
+LOCAL_CFLAGS += $(STFACTORY_CFLAGS) -DVENDOR_VERSION
+
+LOCAL_SHARED_LIBRARIES := \
+	 liblog \
+     libstfactory-vendor
+
+LOCAL_MODULE := stfactorydemo-vendor-compat
+LOCAL_MODULE_STEM := pnscr
 LOCAL_MODULE_TAGS := optional
 LOCAL_PROPRIETARY_MODULE := true
 LOCAL_MODULE_OWNER := st

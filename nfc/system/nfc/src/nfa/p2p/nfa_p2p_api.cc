@@ -67,19 +67,19 @@ tNFA_STATUS NFA_P2pRegisterServer(uint8_t server_sap,
   tNFA_P2P_API_REG_SERVER* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - server_sap:0x%02x, link_type:0x%x, SN:<%s>",
+      << StringPrintf("%s; server_sap:0x%02x, link_type:0x%x, SN:<%s>",
                       __func__, server_sap, link_type, p_service_name);
 
   if ((server_sap != NFA_P2P_ANY_SAP) &&
       ((server_sap <= LLCP_SAP_SDP) ||
        (server_sap > LLCP_UPPER_BOUND_SDP_SAP))) {
-    LOG(ERROR) << StringPrintf("%s - server_sap must be between %d and %d",
+    LOG(ERROR) << StringPrintf("%s; server_sap must be between %d and %d",
                                __func__, LLCP_SAP_SDP + 1,
                                LLCP_UPPER_BOUND_SDP_SAP);
     return (NFA_STATUS_FAILED);
   } else if (((link_type & NFA_P2P_LLINK_TYPE) == 0x00) &&
              ((link_type & NFA_P2P_DLINK_TYPE) == 0x00)) {
-    LOG(ERROR) << StringPrintf("%s - link type (0x%x) must be specified",
+    LOG(ERROR) << StringPrintf("%s; link type (0x%x) must be specified",
                                __func__, link_type);
     return (NFA_STATUS_FAILED);
   }
@@ -128,7 +128,7 @@ tNFA_STATUS NFA_P2pRegisterClient(tNFA_P2P_LINK_TYPE link_type,
 
   if (((link_type & NFA_P2P_LLINK_TYPE) == 0x00) &&
       ((link_type & NFA_P2P_DLINK_TYPE) == 0x00)) {
-    LOG(ERROR) << StringPrintf("%s - link type (0x%x) must be specified",
+    LOG(ERROR) << StringPrintf("%s; link type (0x%x) must be specified",
                                __func__, link_type);
     return (NFA_STATUS_FAILED);
   }
@@ -170,12 +170,12 @@ tNFA_STATUS NFA_P2pDeregister(tNFA_HANDLE handle) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%02X", __func__, handle);
+      << StringPrintf("%s; handle:0x%02X", __func__, handle);
 
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle is invalid or not registered",
+    LOG(ERROR) << StringPrintf("%s; Handle is invalid or not registered",
                                __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
@@ -212,24 +212,24 @@ tNFA_STATUS NFA_P2pAcceptConn(tNFA_HANDLE handle, uint16_t miu, uint8_t rw) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - handle:0x%02X, MIU:%d, RW:%d", __func__, handle, miu, rw);
+      "%s; handle:0x%02X, MIU:%d, RW:%d", __func__, handle, miu, rw);
 
   xx = handle & NFA_HANDLE_MASK;
 
   if (!(xx & NFA_P2P_HANDLE_FLAG_CONN)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   } else {
     xx &= ~NFA_P2P_HANDLE_FLAG_CONN;
   }
 
   if ((xx >= LLCP_MAX_DATA_LINK) || (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
   if ((miu < LLCP_DEFAULT_MIU) || (nfa_p2p_cb.local_link_miu < miu)) {
-    LOG(ERROR) << StringPrintf("%s - MIU(%d) must be between %d and %d",
+    LOG(ERROR) << StringPrintf("%s; MIU(%d) must be between %d and %d",
                                __func__, miu, LLCP_DEFAULT_MIU,
                                nfa_p2p_cb.local_link_miu);
   } else if ((p_msg = (tNFA_P2P_API_ACCEPT_CONN*)GKI_getbuf(
@@ -266,19 +266,19 @@ tNFA_STATUS NFA_P2pRejectConn(tNFA_HANDLE handle) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%02X", __func__, handle);
+      << StringPrintf("%s; handle:0x%02X", __func__, handle);
 
   xx = handle & NFA_HANDLE_MASK;
 
   if (!(xx & NFA_P2P_HANDLE_FLAG_CONN)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   } else {
     xx &= ~NFA_P2P_HANDLE_FLAG_CONN;
   }
 
   if ((xx >= LLCP_MAX_DATA_LINK) || (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
@@ -319,7 +319,7 @@ tNFA_STATUS NFA_P2pDisconnect(tNFA_HANDLE handle, bool flush) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%02X, flush=%d", __func__, handle, flush);
+      << StringPrintf("%s; handle:0x%02X, flush=%d", __func__, handle, flush);
 
   xx = handle & NFA_HANDLE_MASK;
 
@@ -327,12 +327,12 @@ tNFA_STATUS NFA_P2pDisconnect(tNFA_HANDLE handle, bool flush) {
     xx &= ~NFA_P2P_HANDLE_FLAG_CONN;
 
     if ((xx >= LLCP_MAX_DATA_LINK) || (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-      LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid",
+      LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid",
                                  __func__);
       return (NFA_STATUS_BAD_HANDLE);
     }
   } else {
-    LOG(ERROR) << StringPrintf("%s - Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
@@ -372,13 +372,13 @@ tNFA_STATUS NFA_P2pConnectByName(tNFA_HANDLE client_handle,
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - client_handle:0x%x, SN:<%s>, MIU:%d, RW:%d",
+      << StringPrintf("%s; client_handle:0x%x, SN:<%s>, MIU:%d, RW:%d",
                       __func__, client_handle, p_service_name, miu, rw);
 
   xx = client_handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Client Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Client Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
@@ -386,7 +386,7 @@ tNFA_STATUS NFA_P2pConnectByName(tNFA_HANDLE client_handle,
       (nfa_p2p_cb.llcp_state != NFA_P2P_LLCP_STATE_ACTIVATED) ||
       (nfa_p2p_cb.local_link_miu < miu)) {
     LOG(ERROR) << StringPrintf(
-        "%s - MIU(%d) must be between %d and %d or LLCP "
+        "%s; MIU(%d) must be between %d and %d or LLCP "
         "link is not activated",
         __func__, miu, LLCP_DEFAULT_MIU, nfa_p2p_cb.local_link_miu);
   } else if ((p_msg = (tNFA_P2P_API_CONNECT*)GKI_getbuf(
@@ -429,13 +429,13 @@ tNFA_STATUS NFA_P2pConnectBySap(tNFA_HANDLE client_handle, uint8_t dsap,
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - client_handle:0x%x, DSAP:0x%02X, MIU:%d, RW:%d",
+      << StringPrintf("%s; client_handle:0x%x, DSAP:0x%02X, MIU:%d, RW:%d",
                       __func__, client_handle, dsap, miu, rw);
 
   xx = client_handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Client Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Client Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
@@ -443,7 +443,7 @@ tNFA_STATUS NFA_P2pConnectBySap(tNFA_HANDLE client_handle, uint8_t dsap,
       (nfa_p2p_cb.llcp_state != NFA_P2P_LLCP_STATE_ACTIVATED) ||
       (nfa_p2p_cb.local_link_miu < miu)) {
     LOG(ERROR) << StringPrintf(
-        "%s - MIU(%d) must be between %d and %d, or LLCP "
+        "%s; MIU(%d) must be between %d and %d, or LLCP "
         "link is not activated",
         __func__, miu, LLCP_DEFAULT_MIU, nfa_p2p_cb.local_link_miu);
   } else if ((p_msg = (tNFA_P2P_API_CONNECT*)GKI_getbuf(
@@ -487,7 +487,7 @@ tNFA_STATUS NFA_P2pSendUI(tNFA_HANDLE handle, uint8_t dsap, uint16_t length,
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%X, DSAP:0x%02X, length:%d", __func__,
+      << StringPrintf("%s; handle:0x%X, DSAP:0x%02X, length:%d", __func__,
                       handle, dsap, length);
 
   GKI_sched_lock();
@@ -495,18 +495,18 @@ tNFA_STATUS NFA_P2pSendUI(tNFA_HANDLE handle, uint8_t dsap, uint16_t length,
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle (0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle (0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
   } else if (length > nfa_p2p_cb.remote_link_miu) {
     LOG(ERROR) << StringPrintf(
-        "%s - handle:0x%X, length(%d) must be less than remote "
+        "%s; handle:0x%X, length(%d) must be less than remote "
         "link MIU(%d)",
         __func__, handle, length, nfa_p2p_cb.remote_link_miu);
     ret_status = NFA_STATUS_BAD_LENGTH;
   } else if (nfa_p2p_cb.sap_cb[xx].flags & NFA_P2P_SAP_FLAG_LLINK_CONGESTED) {
     LOG(WARNING) << StringPrintf(
-        "%s - handle:0x%X, logical data link is already congested", __func__,
+        "%s; handle:0x%X, logical data link is already congested", __func__,
         handle);
     ret_status = NFA_STATUS_CONGESTED;
   } else if (LLCP_IsLogicalLinkCongested(
@@ -516,7 +516,7 @@ tNFA_STATUS NFA_P2pSendUI(tNFA_HANDLE handle, uint8_t dsap, uint16_t length,
     nfa_p2p_cb.sap_cb[xx].flags |= NFA_P2P_SAP_FLAG_LLINK_CONGESTED;
 
     LOG(WARNING) << StringPrintf(
-        "%s - handle:0x%X, logical data link is congested", __func__, handle);
+        "%s; handle:0x%X, logical data link is congested", __func__, handle);
     ret_status = NFA_STATUS_CONGESTED;
   } else if ((p_msg = (tNFA_P2P_API_SEND_UI*)GKI_getbuf(
                   sizeof(tNFA_P2P_API_SEND_UI))) != nullptr) {
@@ -577,14 +577,15 @@ tNFA_STATUS NFA_P2pReadUI(tNFA_HANDLE handle, uint32_t max_data_len,
   tNFA_STATUS ret_status;
   tNFA_HANDLE xx;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("handle:0x%X", handle);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; handle:0x%X", __func__, handle);
 
   GKI_sched_lock();
 
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle (0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle (0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
   } else {
@@ -597,52 +598,6 @@ tNFA_STATUS NFA_P2pReadUI(tNFA_HANDLE handle, uint32_t max_data_len,
 
   return (ret_status);
 }
-
-#ifdef ST21NFC_DTA
-/*******************************************************************************
-**
-** Function         NFA_P2pSetTxCompleteCallback
-**
-** Description      This function is called to set a callback to be used when
-**                  the most recently sent PDU is acknowledged.
-**
-** Returns          NFA_STATUS_OK if successfully initiated
-**                  NFA_STATUS_BAD_HANDLE if handle is not valid
-**
-*******************************************************************************/
-tNFA_STATUS NFA_P2pSetTxCompleteCallback(tNFA_HANDLE handle) {
-  tNFA_P2P_API_SET_TXCOMPLETE_CALLBACK* p_msg;
-  tNFA_STATUS ret_status = NFA_STATUS_FAILED;
-  tNFA_HANDLE xx;
-
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("NFA_P2pSetTxCompleteCallback  (): handle:0x%X", handle);
-
-  GKI_sched_lock();
-
-  xx = handle & NFA_HANDLE_MASK;
-  xx &= ~NFA_P2P_HANDLE_FLAG_CONN;
-
-  if ((!(handle & NFA_P2P_HANDLE_FLAG_CONN)) || (xx >= LLCP_MAX_DATA_LINK) ||
-      (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf(
-        "NFA_P2pSetTxCompleteCallback (): Handle(0x%X) is not valid", handle);
-    ret_status = NFA_STATUS_BAD_HANDLE;
-  } else if ((p_msg = (tNFA_P2P_API_SET_TXCOMPLETE_CALLBACK*)GKI_getbuf(
-                  sizeof(tNFA_P2P_API_SET_TXCOMPLETE_CALLBACK))) != nullptr) {
-    p_msg->hdr.event = NFA_P2P_API_SET_TXEMPY_CALLBACK_EVT;
-    p_msg->lsap = nfa_p2p_cb.conn_cb[xx].local_sap;
-    p_msg->rsap = nfa_p2p_cb.conn_cb[xx].remote_sap;
-
-    nfa_sys_sendmsg(p_msg);
-    ret_status = NFA_STATUS_OK;
-  }
-
-  GKI_sched_unlock();
-
-  return (ret_status);
-}
-#endif
 
 /*******************************************************************************
 **
@@ -660,14 +615,14 @@ tNFA_STATUS NFA_P2pFlushUI(tNFA_HANDLE handle, uint32_t* p_length) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%X", __func__, handle);
+      << StringPrintf("%s; handle:0x%X", __func__, handle);
 
   GKI_sched_lock();
 
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle (0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle (0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
     *p_length = 0;
@@ -702,7 +657,7 @@ tNFA_STATUS NFA_P2pSendData(tNFA_HANDLE handle, uint16_t length,
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%X, length:%d", __func__, handle, length);
+      << StringPrintf("%s; handle:0x%X, length:%d", __func__, handle, length);
 
   GKI_sched_lock();
 
@@ -711,21 +666,21 @@ tNFA_STATUS NFA_P2pSendData(tNFA_HANDLE handle, uint16_t length,
 
   if ((!(handle & NFA_P2P_HANDLE_FLAG_CONN)) || (xx >= LLCP_MAX_DATA_LINK) ||
       (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Handle(0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle(0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
   } else if (nfa_p2p_cb.conn_cb[xx].flags & NFA_P2P_CONN_FLAG_REMOTE_RW_ZERO) {
-    LOG(ERROR) << StringPrintf(
-        "%s - handle:0x%X, Remote set RW to 0 (flow off)", __func__, handle);
+    LOG(ERROR) << StringPrintf("%s; handle:0x%X, Remote set RW to 0 (flow off)",
+                               __func__, handle);
     ret_status = NFA_STATUS_FAILED;
   } else if (nfa_p2p_cb.conn_cb[xx].remote_miu < length) {
-    LOG(ERROR) << StringPrintf(
-        "%s - handle:0x%X, Data more than remote MIU(%d)", __func__, handle,
-        nfa_p2p_cb.conn_cb[xx].remote_miu);
+    LOG(ERROR) << StringPrintf("%s; handle:0x%X, Data more than remote MIU(%d)",
+                               __func__, handle,
+                               nfa_p2p_cb.conn_cb[xx].remote_miu);
     ret_status = NFA_STATUS_BAD_LENGTH;
   } else if (nfa_p2p_cb.conn_cb[xx].flags & NFA_P2P_CONN_FLAG_CONGESTED) {
     LOG(WARNING) << StringPrintf(
-        "%s - handle:0x%X, data link connection is already "
+        "%s; handle:0x%X, data link connection is already "
         "congested",
         __func__, handle);
     ret_status = NFA_STATUS_CONGESTED;
@@ -737,8 +692,7 @@ tNFA_STATUS NFA_P2pSendData(tNFA_HANDLE handle, uint16_t length,
     nfa_p2p_cb.conn_cb[xx].flags |= NFA_P2P_CONN_FLAG_CONGESTED;
 
     LOG(WARNING) << StringPrintf(
-        "%s - handle:0x%X, data link connection is congested", __func__,
-        handle);
+        "%s; handle:0x%X, data link connection is congested", __func__, handle);
     ret_status = NFA_STATUS_CONGESTED;
   } else if ((p_msg = (tNFA_P2P_API_SEND_DATA*)GKI_getbuf(
                   sizeof(tNFA_P2P_API_SEND_DATA))) != nullptr) {
@@ -797,7 +751,7 @@ tNFA_STATUS NFA_P2pReadData(tNFA_HANDLE handle, uint32_t max_data_len,
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%X", __func__, handle);
+      << StringPrintf("%s; handle:0x%X", __func__, handle);
 
   GKI_sched_lock();
 
@@ -806,7 +760,7 @@ tNFA_STATUS NFA_P2pReadData(tNFA_HANDLE handle, uint32_t max_data_len,
 
   if ((!(handle & NFA_P2P_HANDLE_FLAG_CONN)) || (xx >= LLCP_MAX_DATA_LINK) ||
       (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Handle(0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle(0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
   } else {
@@ -837,7 +791,7 @@ tNFA_STATUS NFA_P2pFlushData(tNFA_HANDLE handle, uint32_t* p_length) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%X", __func__, handle);
+      << StringPrintf("%s; handle:0x%X", __func__, handle);
 
   GKI_sched_lock();
 
@@ -846,7 +800,7 @@ tNFA_STATUS NFA_P2pFlushData(tNFA_HANDLE handle, uint32_t* p_length) {
 
   if ((!(handle & NFA_P2P_HANDLE_FLAG_CONN)) || (xx >= LLCP_MAX_DATA_LINK) ||
       (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Handle(0x%X) is not valid", __func__,
+    LOG(ERROR) << StringPrintf("%s; Handle(0x%X) is not valid", __func__,
                                handle);
     ret_status = NFA_STATUS_BAD_HANDLE;
   } else {
@@ -877,19 +831,19 @@ tNFA_STATUS NFA_P2pSetLocalBusy(tNFA_HANDLE conn_handle, bool is_busy) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - conn_handle:0x%02X, is_busy:%d", __func__, conn_handle, is_busy);
+      "%s; conn_handle:0x%02X, is_busy:%d", __func__, conn_handle, is_busy);
 
   xx = conn_handle & NFA_HANDLE_MASK;
 
   if (!(xx & NFA_P2P_HANDLE_FLAG_CONN)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   } else {
     xx &= ~NFA_P2P_HANDLE_FLAG_CONN;
   }
 
   if ((xx >= LLCP_MAX_DATA_LINK) || (nfa_p2p_cb.conn_cb[xx].flags == 0)) {
-    LOG(ERROR) << StringPrintf("%s - Connection Handle is not valid", __func__);
+    LOG(ERROR) << StringPrintf("%s; Connection Handle is not valid", __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
 
@@ -926,17 +880,17 @@ tNFA_STATUS NFA_P2pGetLinkInfo(tNFA_HANDLE handle) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - handle:0x%x", __func__, handle);
+      << StringPrintf("%s; handle:0x%x", __func__, handle);
 
   if (nfa_p2p_cb.llcp_state != NFA_P2P_LLCP_STATE_ACTIVATED) {
-    LOG(ERROR) << StringPrintf("%s - LLCP link is not activated", __func__);
+    LOG(ERROR) << StringPrintf("%s; LLCP link is not activated", __func__);
     return (NFA_STATUS_FAILED);
   }
 
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle is invalid or not registered",
+    LOG(ERROR) << StringPrintf("%s; Handle is invalid or not registered",
                                __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
@@ -973,17 +927,17 @@ tNFA_STATUS NFA_P2pGetRemoteSap(tNFA_HANDLE handle, char* p_service_name) {
   tNFA_HANDLE xx;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s - handle:0x%x, SN:<%s>", __func__, handle, p_service_name);
+      "%s; handle:0x%x, SN:<%s>", __func__, handle, p_service_name);
 
   if (nfa_p2p_cb.llcp_state != NFA_P2P_LLCP_STATE_ACTIVATED) {
-    LOG(ERROR) << StringPrintf("%s - LLCP link is not activated", __func__);
+    LOG(ERROR) << StringPrintf("%s; LLCP link is not activated", __func__);
     return (NFA_STATUS_FAILED);
   }
 
   xx = handle & NFA_HANDLE_MASK;
 
   if ((xx >= NFA_P2P_NUM_SAP) || (nfa_p2p_cb.sap_cb[xx].p_cback == nullptr)) {
-    LOG(ERROR) << StringPrintf("%s - Handle is invalid or not registered",
+    LOG(ERROR) << StringPrintf("%s; Handle is invalid or not registered",
                                __func__);
     return (NFA_STATUS_BAD_HANDLE);
   }
@@ -1041,19 +995,18 @@ tNFA_STATUS NFA_P2pSetLLCPConfig(uint16_t link_miu, uint8_t opt, uint8_t wt,
   tNFA_P2P_API_SET_LLCP_CFG* p_msg;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
-                      link_miu, opt, wt, link_timeout);
+      << StringPrintf("%s; link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
+                      __func__, link_miu, opt, wt, link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "                       %s - inact_timeout(init:%d, target:%d), "
+      "%s;  inact_timeout(init:%d, target:%d), "
       "symm_delay:%d, data_link_timeout:%d",
       __func__, inact_timeout_init, inact_timeout_target, symm_delay,
       data_link_timeout);
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s -                        delay_first_pdu_timeout:%d",
-                      __func__, delay_first_pdu_timeout);
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s;  delay_first_pdu_timeout:%d", __func__, delay_first_pdu_timeout);
 
   if (nfa_p2p_cb.llcp_state == NFA_P2P_LLCP_STATE_ACTIVATED) {
-    LOG(ERROR) << StringPrintf("%s - LLCP link is activated", __func__);
+    LOG(ERROR) << StringPrintf("%s; LLCP link is activated", __func__);
     return (NFA_STATUS_FAILED);
   }
 
@@ -1110,14 +1063,14 @@ void NFA_P2pGetLLCPConfig(uint16_t* p_link_miu, uint8_t* p_opt, uint8_t* p_wt,
                  p_delay_first_pdu_timeout);
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
+      << StringPrintf("%s; link_miu:%d, opt:0x%02X, wt:%d, link_timeout:%d",
                       __func__, *p_link_miu, *p_opt, *p_wt, *p_link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s -                        inact_timeout(init:%d, target:%d), "
+      "%s;                        inact_timeout(init:%d, target:%d), "
       "symm_delay:%d, data_link_timeout:%d",
       __func__, *p_inact_timeout_init, *p_inact_timeout_target, *p_symm_delay,
       *p_data_link_timeout);
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s -                        delay_first_pdu_timeout:%d",
+      << StringPrintf("%s;                        delay_first_pdu_timeout:%d",
                       __func__, *p_delay_first_pdu_timeout);
 }

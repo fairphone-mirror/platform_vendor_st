@@ -36,6 +36,7 @@ package com.android.nfc.cardemulation;
 
 import android.util.Log;
 import android.util.SparseArray;
+import android.util.proto.ProtoOutputStream;
 import com.android.nfc.NfcService;
 import com.android.nfc.NfcStatsLog;
 import java.io.FileDescriptor;
@@ -109,6 +110,7 @@ public class AidRoutingManager {
         String offHostSE;
         int route;
         int aidInfo;
+        int power;
     }
 
     public AidRoutingManager() {
@@ -144,7 +146,7 @@ public class AidRoutingManager {
         return mAidMatchingSupport == AID_MATCHING_EXACT_OR_SUBSET_OR_PREFIX;
     }
 
-    public int calculateAidRouteSize(HashMap<String, AidEntry> routeCache) {
+    public int calculateAidRouteSize(int defaultRoute, HashMap<String, AidEntry> routeCache) {
         // TAG + ROUTE + LENGTH_BYTE + POWER
         int AID_HDR_LENGTH = 0x04;
         int routeTableSize = 0x00;
@@ -157,12 +159,18 @@ public class AidRoutingManager {
                 routeTableSize += (aid.length() / 0x02) + AID_HDR_LENGTH;
             }
         }
-        if (DBG) Log.d(TAG, "calculateAidRouteSize() - size for current route: " + routeTableSize);
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "calculateAidRouteSize() - size for route "
+                            + String.format("%02X", defaultRoute)
+                            + ": "
+                            + routeTableSize);
         return routeTableSize;
     }
 
     public boolean isOnHostDefaultRoute() {
-        if (DBG) Log.d(TAG, "isOnHostDefaultRoute()");
+        if (DBG) Log.d(TAG, "isOnHostDefaultRoute() - " + (mDefaultRoute == ROUTE_HOST));
         return (mDefaultRoute == ROUTE_HOST);
     }
 
@@ -198,13 +206,6 @@ public class AidRoutingManager {
 
     HashMap<String, AidEntry> computeRouteCache(
             HashMap<String, AidEntry> aidMap, int defaultRoute) {
-
-        if (DBG)
-            Log.d(
-                    TAG,
-                    "computeRouteCache() - Computing route cache for defaultRoute: "
-                            + String.format("0x%02X", defaultRoute));
-
         HashMap<String, AidEntry> aidRoutingTableCache =
                 new HashMap<String, AidEntry>(aidMap.size());
 
@@ -257,15 +258,16 @@ public class AidRoutingManager {
         for (int i = 0; i < mAidRoutingTable.size(); i++) {
             int route = mAidRoutingTable.keyAt(i);
 
-            if (DBG)
-                Log.d(
-                        TAG,
-                        "computeRouteCache() - defaultRoute: "
-                                + String.format("0x%02X", defaultRoute)
-                                + ", route: "
-                                + String.format("0x%02X", route));
-
             if (route != defaultRoute) {
+
+                if (DBG)
+                    Log.d(
+                            TAG,
+                            "computeRouteCache() - defaultRoute: "
+                                    + String.format("0x%02X", defaultRoute)
+                                    + ", route: "
+                                    + String.format("0x%02X", route));
+
                 Set<String> aidsForRoute = mAidRoutingTable.get(route);
                 for (String aid : aidsForRoute) {
                     if (aid.endsWith("*")) {
@@ -321,8 +323,6 @@ public class AidRoutingManager {
                         aidRoutingTableCache.put(aid, aidMap.get(aid));
                     }
                 }
-            } else if (DBG) {
-                Log.d(TAG, "computeRouteCache() - Same as default route, do nothing");
             }
         }
 
@@ -338,17 +338,47 @@ public class AidRoutingManager {
         if (NfcService.getInstance().getNciVersion() != NfcService.getInstance().NCI_VERSION_1_0) {
             String emptyAid = "";
             AidEntry entry = new AidEntry();
+            int default_route_power_state;
             entry.route = mDefaultRoute;
             if (defaultRoute == ROUTE_HOST) {
                 entry.isOnHost = true;
+                default_route_power_state =
+                        RegisteredAidCache.POWER_STATE_SWITCH_ON
+                                | RegisteredAidCache.POWER_STATE_SCREEN_ON_LOCKED;
+                Set<String> aidsForDefaultRoute = mAidRoutingTable.get(defaultRoute);
+                if (aidsForDefaultRoute != null) {
+                    for (String aid : aidsForDefaultRoute) {
+                        default_route_power_state |= aidMap.get(aid).power;
+                    }
+                }
             } else {
                 entry.isOnHost = false;
+                default_route_power_state = RegisteredAidCache.POWER_STATE_ALL;
             }
             entry.aidInfo = RegisteredAidCache.AID_ROUTE_QUAL_PREFIX;
+            entry.power = default_route_power_state;
             aidRoutingTableCache.put(emptyAid, entry);
-            if (DBG) Log.d(TAG, "computeRouteCache() - Add emptyAid into AidRoutingTable");
         }
         // }
+
+        // Register additional offhost AIDs when their support power states are
+        // differernt from the default route entry
+        if (defaultRoute != ROUTE_HOST) {
+            int default_route_power_state = RegisteredAidCache.POWER_STATE_ALL;
+            if (NfcService.getInstance().getNciVersion()
+                    < NfcService.getInstance().NCI_VERSION_2_0) {
+                default_route_power_state = RegisteredAidCache.POWER_STATE_ALL_NCI_VERSION_1_0;
+            }
+
+            Set<String> aidsForDefaultRoute = mAidRoutingTable.get(defaultRoute);
+            if (aidsForDefaultRoute != null) {
+                for (String aid : aidsForDefaultRoute) {
+                    if (aidMap.get(aid).power != default_route_power_state) {
+                        aidRoutingTableCache.put(aid, aidMap.get(aid));
+                    }
+                }
+            }
+        }
 
         return aidRoutingTableCache;
     }
@@ -408,10 +438,16 @@ public class AidRoutingManager {
                 if (offHostSE == null) {
                     route = mDefaultOffHostRoute;
                 } else {
-                    route = getRouteForSecureElement(offHostSE);
-                    if (route == 0) {
-                        Log.e(TAG, "configureRouting() - Invalid Off host Aid Entry " + offHostSE);
-                        continue;
+                    if (offHostSE.equals("Ndef-Nfcee")) {
+                        route = 0x10;
+                    } else {
+                        route = getRouteForSecureElement(offHostSE);
+                        if (route == 0) {
+                            Log.e(
+                                    TAG,
+                                    "configureRouting() - Invalid Off host Aid Entry " + offHostSE);
+                            continue;
+                        }
                     }
                 }
             }
@@ -422,7 +458,7 @@ public class AidRoutingManager {
             int aidType = aidEntry.getValue().aidInfo;
             String aid = aidEntry.getKey();
 
-            if (DBG2)// modified by weiqiang.zhou for Task 10296747 on 2020.12.07 for TS27 15.9.3.2.1
+            if (DBG)
                 Log.d(
                         TAG,
                         "configureRouting() - aid "
@@ -480,10 +516,6 @@ public class AidRoutingManager {
             mAidRoutingTable = aidRoutingTable;
 
             mMaxAidRoutingTableSize = NfcService.getInstance().getAidRoutingTableSize();
-            if (DBG)
-                Log.d(
-                        TAG,
-                        "configureRouting() - mMaxAidRoutingTableSize: " + mMaxAidRoutingTableSize);
 
             // calculate AidRoutingTableSize for existing route destination
             for (int index = 0; index < seList.size(); index++) {
@@ -491,7 +523,8 @@ public class AidRoutingManager {
 
                 aidRoutingTableCache = computeRouteCache(aidMap, mDefaultRoute);
 
-                if (calculateAidRouteSize(aidRoutingTableCache) <= mMaxAidRoutingTableSize) {
+                if (calculateAidRouteSize(mDefaultRoute, aidRoutingTableCache)
+                        <= mMaxAidRoutingTableSize) {
                     if (DBG)
                         Log.d(
                                 TAG,
@@ -505,10 +538,7 @@ public class AidRoutingManager {
             // Compute routeCache for all routes
             // Needed for overflow handling
             {
-                if (DBG)
-                    Log.d(
-                            TAG,
-                            "configureRouting() - ---------> Route cache for overflow (B) <---------");
+                if (DBG) Log.d(TAG, "configureRouting() - Route cache for overflow (B) <---------");
 
                 int defaultRoute;
                 HashMap<String, AidEntry> aidRTCache = new HashMap<String, AidEntry>(aidMap.size());
@@ -522,10 +552,7 @@ public class AidRoutingManager {
                             aidRTCache,
                             defaultRoute == 0 ? 0 : (defaultRoute & 0x81) == 0x81 ? 0x02 : 0x01);
                 }
-                if (DBG)
-                    Log.d(
-                            TAG,
-                            "configureRouting() - ---------> Route cache for overflow (E) <---------");
+                if (DBG) Log.d(TAG, "configureRouting() - Route cache for overflow (E) <---------");
             }
 
             if (aidRouteResolved == true) {
@@ -571,24 +598,9 @@ public class AidRoutingManager {
                 int route = aidEntry.getValue().route;
                 int aidType = aidEntry.getValue().aidInfo;
                 String aid = aidEntry.getKey();
-                //Begin modified by weiqiang.zhou for Task10296747 on 2020.12.07 for TS27 15.9.3.2.1
-                if (DBG2)
-                    Log.d(
-                            TAG,
-                            "commit() -  aid: "
-                                    + aid
-                                    + ", route: "
-                                    + String.format("0x%02X", route));
-                else {
-                    Log.d(
-                            TAG,
-                            "commit() -  aid: "
-                                    + "****"
-                                    + ", route: "
-                                    + String.format("0x%02X", route));
-                }
-               //End modified by weiqiang.zhou for Task10296747 on 2020.12.07 for TS27 15.9.3.2.1
-                NfcService.getInstance().routeAids(aid, route, aidType);
+                int power = aidEntry.getValue().power;
+
+                NfcService.getInstance().routeAids(aid, route, aidType, power);
             }
         }
 
@@ -632,6 +644,31 @@ public class AidRoutingManager {
         }
     }
 
+    /**
+     * Dump debugging information as a AidRoutingManagerProto
+     *
+     * <p>Note: See proto definition in frameworks/base/core/proto/android/nfc/card_emulation.proto
+     * When writing a nested message, must call {@link ProtoOutputStream#start(long)} before and
+     * {@link ProtoOutputStream#end(long)} after. Never reuse a proto field number. When removing a
+     * field, mark it as reserved.
+     */
+    void dumpDebug(ProtoOutputStream proto) {
+        proto.write(AidRoutingManagerProto.DEFAULT_ROUTE, mDefaultRoute);
+        synchronized (mLock) {
+            for (int i = 0; i < mAidRoutingTable.size(); i++) {
+                long token = proto.start(AidRoutingManagerProto.ROUTES);
+                proto.write(AidRoutingManagerProto.Route.ID, mAidRoutingTable.keyAt(i));
+                mAidRoutingTable
+                        .valueAt(i)
+                        .forEach(
+                                aid -> {
+                                    proto.write(AidRoutingManagerProto.Route.AIDS, aid);
+                                });
+                proto.end(token);
+            }
+        }
+    }
+
     final class DefaultAidRouteResolveCache {
 
         private HashMap<Integer, Integer> aidCacheSize;
@@ -651,40 +688,12 @@ public class AidRoutingManager {
             HashMap<String, AidEntry> tempRouteCache =
                     new HashMap<String, AidEntry>(routeCache.size());
             tempRouteCache.putAll(routeCache);
-            routesize = calculateAidRouteSize(tempRouteCache);
-
-            if (DBG)
-                Log.d(
-                        TAG,
-                        "DefaultAidRouteResolveCache - updateDefaultAidRouteCache() - Current route: "
-                                + route
-                                + ", size: "
-                                + routesize);
-
+            routesize = calculateAidRouteSize(route, tempRouteCache);
             aidCacheSize.put(route, routesize);
-            // Log.d(TAG, "DefaultAidRouteResolveCache -
-            // updateDefaultAidRouteCache() - Temporary
-            // Routing table size: " +routesize);
         }
 
         public int getAidCacheForRoute(int route) {
-            int size;
-
-            if (route == 0x00) {
-                size = aidCacheSize.get(0x00);
-            } else {
-                size = aidCacheSize.get(0x02);
-            }
-
-            if (DBG)
-                Log.d(
-                        TAG,
-                        "DefaultAidRouteResolveCache - getAidCacheForRoute() - route: "
-                                + route
-                                + ", size: "
-                                + size);
-
-            return size;
+            return aidCacheSize.get(route);
         }
     }
 }

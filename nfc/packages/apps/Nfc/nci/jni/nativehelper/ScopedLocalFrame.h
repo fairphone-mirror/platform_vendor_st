@@ -14,9 +14,6 @@
  * limitations under the License.
  */
 
-#ifndef SCOPED_LOCAL_FRAME_H_included
-#define SCOPED_LOCAL_FRAME_H_included
+#pragma once
 
 #include <nativehelper/scoped_local_frame.h>
-
-#endif  // SCOPED_LOCAL_FRAME_H_included

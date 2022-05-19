@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-#ifndef SCOPED_LOCAL_REF_H_
-#define SCOPED_LOCAL_REF_H_
+#pragma once
 
 #include <cstddef>
 
-#include "jni.h"
+#include <jni.h>
+
 #include "nativehelper_utils.h"
 
 // A smart pointer that deletes a JNI local reference when it goes out of scope.
@@ -35,9 +35,9 @@ class ScopedLocalRef {
 
   ~ScopedLocalRef() { reset(); }
 
-  void reset(T ptr = NULL) {
+  void reset(T ptr = nullptr) {
     if (ptr != mLocalRef) {
-      if (mLocalRef != NULL) {
+      if (mLocalRef != nullptr) {
         mEnv->DeleteLocalRef(mLocalRef);
       }
       mLocalRef = ptr;
@@ -46,7 +46,7 @@ class ScopedLocalRef {
 
   T release() __attribute__((warn_unused_result)) {
     T localRef = mLocalRef;
-    mLocalRef = NULL;
+    mLocalRef = nullptr;
     return localRef;
   }
 
@@ -76,5 +76,3 @@ class ScopedLocalRef {
 
   DISALLOW_COPY_AND_ASSIGN(ScopedLocalRef);
 };
-
-#endif  // SCOPED_LOCAL_REF_H_

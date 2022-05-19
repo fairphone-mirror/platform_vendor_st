@@ -52,9 +52,17 @@
 #define GKI_BUF0_MAX 40
 
 #ifndef ST21NFC
+#ifdef DYN_ALLOC
+#define GKI_NUM_FIXED_BUF_POOLS 0
+#else
 #define GKI_NUM_FIXED_BUF_POOLS 4
+#endif
+#else
+#ifdef DYN_ALLOC
+#define GKI_NUM_FIXED_BUF_POOLS 0
 #else
 #define GKI_NUM_FIXED_BUF_POOLS 5
+#endif
 #define GKI_MAX_BUF_SIZE GKI_BUF4_SIZE
 #define GKI_MAX_BUF_SIZE_POOL_ID GKI_POOL_ID_4
 #define GKI_DEF_BUFPOOL_PERM_MASK 0xffe0

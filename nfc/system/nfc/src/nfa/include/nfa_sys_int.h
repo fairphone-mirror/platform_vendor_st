@@ -53,9 +53,6 @@ typedef struct {
 
   bool graceful_disable; /* TRUE if NFA_Disable () is called with TRUE */
   bool timers_disabled;  /* TRUE if sys timers disabled */
-#ifdef ST21NFC_DTA
-  uint8_t dta_enabled;
-#endif
 } tNFA_SYS_CB;
 
 /*****************************************************************************

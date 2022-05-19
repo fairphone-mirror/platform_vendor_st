@@ -1,6 +1,6 @@
 // START system version
 cc_library_static {
-    name: "libnfc_jni",
+    name: "libstnfc_jni",
 
     cflags: [
         "-Wall",
@@ -53,6 +53,16 @@ cc_library_static {
             cflags: ["-DDCHECK_ALWAYS_ON"],
         },
     },
+    sanitize: {
+        integer_overflow: true,
+        misc_undefined: ["bounds"],
+        scs: true,
+    },
+}
+
+cc_library_headers {
+      name: "libstnfc_jni_headers",
+      export_include_dirs: ["."],
 }
 
 cc_library_static {

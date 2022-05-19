@@ -47,6 +47,7 @@ import android.os.RemoteException;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.util.Log;
+import android.util.proto.ProtoOutputStream;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.WindowManager;
@@ -61,6 +62,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.StringJoiner;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Dispatch of NFC events to start activities */
@@ -356,7 +358,7 @@ class NfcDispatcher {
                 // We only allow NDEF-message dispatch in provisioning mode
                 return DISPATCH_FAIL;
             }
-            // Restrict to mime-types in whitelist.
+            // Restrict to mime-types in allowlist.
             String ndefMimeType = message.getRecords()[0].toMimeType();
             if (provisioningMimes == null
                     || !(Arrays.asList(provisioningMimes).contains(ndefMimeType))) {
@@ -796,9 +798,11 @@ class NfcDispatcher {
             dispatch.tryStartActivity();
             return;
         }
+
         AlertDialog.Builder builder =
                 new AlertDialog.Builder(
-                        mContext.getApplicationContext(), R.style.DiagAlertDayNight);
+                        mContext.getApplicationContext(), R.style.DialogAlertDayNight);
+
         builder.setTitle(R.string.title_confirm_url_open);
         LayoutInflater inflater = LayoutInflater.from(mContext);
         View view = inflater.inflate(R.layout.url_open_confirmation, null);
@@ -825,6 +829,30 @@ class NfcDispatcher {
             pw.println("mOverrideIntent=" + mOverrideIntent);
             pw.println("mOverrideFilters=" + mOverrideFilters);
             pw.println("mOverrideTechLists=" + mOverrideTechLists);
+        }
+    }
+
+    void dumpDebug(ProtoOutputStream proto) {
+        proto.write(NfcDispatcherProto.DEVICE_SUPPORTS_BLUETOOTH, mDeviceSupportsBluetooth);
+        proto.write(NfcDispatcherProto.BLUETOOTH_ENABLED_BY_NFC, mBluetoothEnabledByNfc.get());
+
+        synchronized (this) {
+            proto.write(NfcDispatcherProto.PROVISIONING_ONLY, mProvisioningOnly);
+            if (mOverrideTechLists != null) {
+                StringJoiner techListsJoiner = new StringJoiner(System.lineSeparator());
+                for (String[] list : mOverrideTechLists) {
+                    techListsJoiner.add(Arrays.toString(list));
+                }
+                proto.write(NfcDispatcherProto.OVERRIDE_TECH_LISTS, techListsJoiner.toString());
+            }
+            if (mOverrideIntent != null) {
+                mOverrideIntent.dumpDebug(proto, NfcDispatcherProto.OVERRIDE_INTENT);
+            }
+            if (mOverrideFilters != null) {
+                for (IntentFilter filter : mOverrideFilters) {
+                    filter.dumpDebug(proto, NfcDispatcherProto.OVERRIDE_FILTERS);
+                }
+            }
         }
     }
 

@@ -95,7 +95,7 @@ void ce_t3t_send_to_lower(NFC_HDR* p_msg) {
   p_msg->len += 1; /* Increment len to include SoD */
 
   if (NFC_SendData(NFC_RF_CONN_ID, p_msg) != NFC_STATUS_OK) {
-    LOG(ERROR) << StringPrintf("%s - failed", __func__);
+    LOG(ERROR) << StringPrintf("%s; failed", __func__);
   }
 }
 
@@ -183,7 +183,7 @@ void ce_t3t_send_rsp(tCE_CB* p_ce_cb, uint8_t* p_nfcid2, uint8_t opcode,
     ce_t3t_send_to_lower(p_rsp_msg);
   } else {
     LOG(ERROR) << StringPrintf(
-        "%s - CE: Unable to allocat buffer for response message", __func__);
+        "%s; Unable to allocat buffer for response message", __func__);
   }
 }
 
@@ -230,8 +230,8 @@ void ce_t3t_handle_update_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
     /* Reject UPDATE command if service code=T3T_MSG_NDEF_SC_RO */
     if (service_code == T3T_MSG_NDEF_SC_RO) {
       /* Error: invalid block number to update */
-      LOG(ERROR) << StringPrintf(
-          "%s - CE: UPDATE request using read-only service", __func__);
+      LOG(ERROR) << StringPrintf("%s; UPDATE request using read-only service",
+                                 __func__);
       nfc_status = NFC_STATUS_FAILED;
       break;
     }
@@ -240,20 +240,19 @@ void ce_t3t_handle_update_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
     if (service_code == T3T_MSG_NDEF_SC_RW) {
       if (p_cb->cur_cmd.num_blocks > p_cb->ndef_info.nbw) {
         LOG(ERROR) << StringPrintf(
-            "%s - CE: Requested too many blocks to update (requested: %i, max: "
+            "%s; Requested too many blocks to update (requested: %i, max: "
             "%i)",
             __func__, p_cb->cur_cmd.num_blocks, p_cb->ndef_info.nbw);
         nfc_status = NFC_STATUS_FAILED;
         break;
       } else if (p_cb->ndef_info.rwflag == T3T_MSG_NDEF_RWFLAG_RO) {
         LOG(ERROR) << StringPrintf(
-            "%s - CE: error: write-request to read-only NDEF message.",
-            __func__);
+            "%s; error: write-request to read-only NDEF message.", __func__);
         nfc_status = NFC_STATUS_FAILED;
         break;
       } else if (block_number == 0) {
         DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s - CE: Update sc 0x%04x block %i.", __func__,
+            << StringPrintf("%s; Update sc 0x%04x block %i.", __func__,
                             service_code, block_number);
 
         /* Special caes: NDEF block0 is the ndef attribute block */
@@ -277,7 +276,7 @@ void ce_t3t_handle_update_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
         /* Compare calcuated checksum with received checksum */
         if (checksum != checksum_rx) {
           LOG(ERROR) << StringPrintf(
-              "%s - CE: Checksum failed for NDEF attribute block.", __func__);
+              "%s; Checksum failed for NDEF attribute block.", __func__);
           nfc_status = NFC_STATUS_FAILED;
         } else {
           /* Update NDEF attribute block (only allowed to update current length
@@ -296,14 +295,14 @@ void ce_t3t_handle_update_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
         }
       } else {
         DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s - CE: Udpate sc 0x%04x block %i.", __func__,
+            << StringPrintf("%s; Udpate sc 0x%04x block %i.", __func__,
                             service_code, block_number);
 
         /* Verify that block_number is within NDEF memory */
         if (block_number > p_cb->ndef_info.nmaxb) {
           /* Error: invalid block number to update */
           LOG(ERROR) << StringPrintf(
-              "%s - CE: Requested invalid NDEF block number to update %i (max "
+              "%s; Requested invalid NDEF block number to update %i (max "
               "is "
               "%i).",
               __func__, block_number, p_cb->ndef_info.nmaxb);
@@ -322,9 +321,8 @@ void ce_t3t_handle_update_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
       }
     } else {
       /* Error: invalid service code */
-      LOG(ERROR) << StringPrintf(
-          "%s - CE: Requested invalid service code: 0x%04x.", __func__,
-          service_code);
+      LOG(ERROR) << StringPrintf("%s; Requested invalid service code: 0x%04x.",
+                                 __func__, service_code);
       nfc_status = NFC_STATUS_FAILED;
       break;
     }
@@ -423,7 +421,7 @@ void ce_t3t_handle_check_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
         if (p_cb->cur_cmd.num_blocks > p_cb->ndef_info.nbr) {
           /* Error: invalid number of blocks to check */
           LOG(ERROR) << StringPrintf(
-              "%s - CE: Requested too many blocks to check (requested: %i, "
+              "%s; Requested too many blocks to check (requested: %i, "
               "max: %i)",
               __func__, p_cb->cur_cmd.num_blocks, p_cb->ndef_info.nbr);
 
@@ -468,7 +466,7 @@ void ce_t3t_handle_check_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
             p_dst = p_status;
 
             LOG(ERROR) << StringPrintf(
-                "%s - CE: Requested block number to check %i.", __func__,
+                "%s; Requested block number to check %i.", __func__,
                 block_number);
 
             /* Error: invalid number of blocks to check */
@@ -497,7 +495,7 @@ void ce_t3t_handle_check_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
       } else {
         /* Error: invalid service code */
         LOG(ERROR) << StringPrintf(
-            "%s - CE: Requested invalid service code: 0x%04x.", __func__,
+            "%s; Requested invalid service code: 0x%04x.", __func__,
             service_code);
 
         p_dst = p_status;
@@ -511,7 +509,7 @@ void ce_t3t_handle_check_cmd(tCE_CB* p_ce_cb, NFC_HDR* p_cmd_msg) {
     ce_t3t_send_to_lower(p_rsp_msg);
   } else {
     LOG(ERROR) << StringPrintf(
-        "%s - CE: Unable to allocat buffer for response message", __func__);
+        "%s; Unable to allocat buffer for response message", __func__);
   }
 
   GKI_freebuf(p_cmd_msg);
@@ -604,7 +602,7 @@ void ce_t3t_handle_non_nfc_forum_cmd(tCE_CB* p_mem_cb, uint8_t cmd_id,
       case T3T_MSG_OPC_REQ_SERVICE_CMD:
       default:
         /* Unhandled command */
-        LOG(ERROR) << StringPrintf("%s - Unhandled CE opcode: %02x", __func__,
+        LOG(ERROR) << StringPrintf("%s; Unhandled CE opcode: %02x", __func__,
                                    cmd_id);
         send_response = false;
         break;
@@ -618,7 +616,7 @@ void ce_t3t_handle_non_nfc_forum_cmd(tCE_CB* p_mem_cb, uint8_t cmd_id,
     }
   } else {
     LOG(ERROR) << StringPrintf(
-        "%s - CE: Unable to allocat buffer for response message", __func__);
+        "%s; Unable to allocat buffer for response message", __func__);
   }
   GKI_freebuf(p_cmd_msg);
 }
@@ -660,7 +658,7 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
   /* Verify that message contains at least Sod and cmd_id */
   if (p_msg->len < 2) {
     LOG(ERROR) << StringPrintf(
-        "%s - CE: received invalid T3t message (invalid length: %i)", __func__,
+        "%s; received invalid T3t message (invalid length: %i)", __func__,
         p_msg->len);
   } else {
     /* Get and validate command opcode */
@@ -671,7 +669,7 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
     cmd_type = ce_t3t_is_valid_opcode(cmd_id);
     if (cmd_type == CE_T3T_COMMAND_INVALID) {
       LOG(ERROR) << StringPrintf(
-          "%s - CE: received invalid T3t message (invalid command: 0x%02X)",
+          "%s; received invalid T3t message (invalid command: 0x%02X)",
           __func__, cmd_id);
     } else if (cmd_type == CE_T3T_COMMAND_FELICA) {
       ce_t3t_handle_non_nfc_forum_cmd(p_ce_cb, cmd_id, p_msg);
@@ -680,8 +678,8 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
       /* Verify that message contains at least NFCID2 and NUM services */
       if (p_msg->len < T3T_MSG_CMD_COMMON_HDR_LEN) {
         LOG(ERROR) << StringPrintf(
-            "%s - CE: received invalid T3t message (invalid length: %i)",
-            __func__, p_msg->len);
+            "%s; received invalid T3t message (invalid length: %i)", __func__,
+            p_msg->len);
       } else {
         /* Handle NFC_FORUM command (UPDATE or CHECK) */
         STREAM_TO_ARRAY(cmd_nfcid2, p, NCI_RF_F_UID_LEN);
@@ -690,7 +688,7 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
         /* Validate num_services */
         if (p_cb->cur_cmd.num_services > T3T_MSG_SERVICE_LIST_MAX) {
           LOG(ERROR) << StringPrintf(
-              "CE: recieved num_services (%i) exceeds maximum (%i)",
+              "%s; received num_services (%i) exceeds maximum (%i)", __func__,
               p_cb->cur_cmd.num_services, T3T_MSG_SERVICE_LIST_MAX);
         } else {
           /* Calculate offset of block-list-start */
@@ -699,17 +697,17 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
 
           if (p_cb->state == CE_T3T_STATE_NOT_ACTIVATED) {
             LOG(ERROR) << StringPrintf(
-                "CE: received command 0x%02X while in bad state (%i))", cmd_id,
-                p_cb->state);
+                "%s; received command 0x%02X while in bad state (%i))",
+                __func__, cmd_id, p_cb->state);
           } else if (memcmp(cmd_nfcid2, p_cb->local_nfcid2, NCI_RF_F_UID_LEN) !=
                      0) {
             LOG(ERROR) << StringPrintf(
-                "CE: received invalid T3t message (invalid NFCID2)");
+                "%s; received invalid T3t message (invalid NFCID2)", __func__);
             p_nfcid2 = cmd_nfcid2; /* respond with ERROR using the NFCID2 from
                                       the command message */
           } else if (p_msg->len < block_list_start_offset) {
             /* Does not have minimum (including number_of_blocks field) */
-            LOG(ERROR) << StringPrintf("CE: incomplete message");
+            LOG(ERROR) << StringPrintf("%s; incomplete message", __func__);
           } else {
             /* Parse service code list */
             for (i = 0; i < p_cb->cur_cmd.num_services; i++) {
@@ -726,8 +724,9 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
               if (remaining < 2) {
                 /* Unexpected end of message (while reading block-list) */
                 LOG(ERROR) << StringPrintf(
-                    "CE: received invalid T3t message (unexpected end of "
-                    "block-list)");
+                    "%s; received invalid T3t message (unexpected end of "
+                    "block-list)",
+                    __func__);
                 block_list_ok = false;
                 break;
               }
@@ -740,18 +739,18 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
                   p_cb->cur_cmd.num_services) {
                 /* Invalid service code */
                 LOG(ERROR) << StringPrintf(
-                    "CE: received invalid T3t message (invalid service index: "
+                    "%s; received invalid T3t message (invalid service index: "
                     "%i)",
-                    (bl0 & T3T_MSG_SERVICE_LIST_MASK));
+                    __func__, (bl0 & T3T_MSG_SERVICE_LIST_MASK));
                 block_list_ok = false;
                 break;
               } else if ((!(bl0 & T3T_MSG_MASK_TWO_BYTE_BLOCK_DESC_FORMAT)) &&
                          (remaining < 3)) {
                 /* Unexpected end of message (while reading 3-byte entry) */
                 LOG(ERROR) << StringPrintf(
-
-                    "CE: received invalid T3t message (unexpected end of "
-                    "block-list)");
+                    "%s; received invalid T3t message (unexpected end of "
+                    "block-list)",
+                    __func__);
                 block_list_ok = false;
                 break;
               }
@@ -771,9 +770,9 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
                  * more data remaining after reading block list */
                 if (remaining) {
                   LOG(ERROR) << StringPrintf(
-                      "CE: unexpected data after after CHECK command (%u "
+                      "%s; unexpected data after after CHECK command (%u "
                       "bytes)",
-                      (unsigned int)remaining);
+                      __func__, (unsigned int)remaining);
                 }
                 ce_t3t_handle_check_cmd(p_ce_cb, p_msg);
                 msg_processed = true;
@@ -781,8 +780,8 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
                 /* This is an UPDATE command. See if message contains all the
                  * expected block data */
                 if (remaining < p_cb->cur_cmd.num_blocks * T3T_MSG_BLOCKSIZE) {
-                  LOG(ERROR)
-                      << StringPrintf("CE: unexpected end of block-data");
+                  LOG(ERROR) << StringPrintf("%s; unexpected end of block-data",
+                                             __func__);
                 } else {
                   ce_t3t_handle_update_cmd(p_ce_cb, p_msg);
                   msg_processed = true;
@@ -817,7 +816,7 @@ void ce_t3t_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
   tCE_T3T_MEM* p_cb = &ce_cb.mem.t3t;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("ce_t3t_conn_cback: conn_id=%i, evt=%i", conn_id, event);
+      << StringPrintf("%s; conn_id=%i, evt=%i", __func__, conn_id, event);
 
   switch (event) {
     case NFC_CONN_CREATE_CEVT:
@@ -881,13 +880,13 @@ tNFC_STATUS CE_T3tSetLocalNDEFMsg(bool read_only, uint32_t size_max,
   tCE_T3T_MEM* p_cb = &ce_cb.mem.t3t;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("CE_T3tSetContent: ro=%i, size_max=%i, size_current=%i",
+      << StringPrintf("%s; ro=%i, size_max=%i, size_current=%i", __func__,
                       read_only, size_max, size_current);
 
   /* Verify scratch buffer was provided if NDEF message is read/write */
   if ((!read_only) && (!p_scratch_buf)) {
     LOG(ERROR) << StringPrintf(
-        "%s - p_scratch_buf cannot be NULL if not "
+        "%s; p_scratch_buf cannot be NULL if not "
         "read-only",
         __func__);
     return NFC_STATUS_FAILED;
@@ -935,12 +934,12 @@ tNFC_STATUS CE_T3tSetLocalNDefParams(uint8_t nbr, uint8_t nbw) {
   tCE_T3T_MEM* p_cb = &ce_cb.mem.t3t;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("CE_T3tSetLocalNDefParams: nbr=%i, nbw=%i", nbr, nbw);
+      << StringPrintf("%s; nbr=%i, nbw=%i", __func__, nbr, nbw);
 
   /* Validate */
   if ((nbr > T3T_MSG_NUM_BLOCKS_CHECK_MAX) ||
       (nbw > T3T_MSG_NUM_BLOCKS_UPDATE_MAX) || (nbr < 1) || (nbw < 1)) {
-    LOG(ERROR) << StringPrintf("CE_T3tSetLocalNDefParams: invalid params");
+    LOG(ERROR) << StringPrintf("%s; invalid params", __func__);
     return NFC_STATUS_FAILED;
   }
 
@@ -966,15 +965,15 @@ tNFC_STATUS CE_T3tSendCheckRsp(uint8_t status1, uint8_t status2,
   NFC_HDR* p_rsp_msg;
   uint8_t *p_dst, *p_rsp_start;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "CE_T3tCheckRsp: status1=0x%02X, status2=0x%02X, num_blocks=%i", status1,
-      status2, num_blocks);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; status1=0x%02X, status2=0x%02X, num_blocks=%i",
+                      __func__, status1, status2, num_blocks);
 
   /* Validate num_blocks */
   if (num_blocks > T3T_MSG_NUM_BLOCKS_CHECK_MAX) {
-    LOG(ERROR) << StringPrintf(
-        "CE_T3tCheckRsp num_blocks (%i) exceeds maximum (%i)", num_blocks,
-        T3T_MSG_NUM_BLOCKS_CHECK_MAX);
+    LOG(ERROR) << StringPrintf("%s; num_blocks (%i) exceeds maximum (%i)",
+                               __func__, num_blocks,
+                               T3T_MSG_NUM_BLOCKS_CHECK_MAX);
     return (NFC_STATUS_FAILED);
   }
 
@@ -1001,7 +1000,7 @@ tNFC_STATUS CE_T3tSendCheckRsp(uint8_t status1, uint8_t status2,
     ce_t3t_send_to_lower(p_rsp_msg);
   } else {
     LOG(ERROR) << StringPrintf(
-        "%s - CE: Unable to allocate buffer for response message", __func__);
+        "%s; CE: Unable to allocate buffer for response message", __func__);
   }
 
   return (retval);
@@ -1021,7 +1020,7 @@ tNFC_STATUS CE_T3tSendUpdateRsp(uint8_t status1, uint8_t status2) {
   tCE_CB* p_ce_cb = &ce_cb;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "CE_T3tUpdateRsp: status1=0x%02X, status2=0x%02X", status1, status2);
+      "%s; status1=0x%02X, status2=0x%02X", __func__, status1, status2);
   ce_t3t_send_rsp(p_ce_cb, nullptr, T3T_MSG_OPC_UPDATE_RSP, status1, status2);
 
   return (retval);

@@ -246,11 +246,9 @@ typedef struct {
 
   TIMER_LIST_ENT nci_mode_set_ntf_timer; /*Mode set notification timer*/
 #ifdef ST21NFC
-#ifdef ST21NFC_DTA
-  uint8_t dta_state;
-#endif
   uint8_t manu_specific_info[40];
   uint8_t flag_vs_pipe_info;
+  bool fw_log_overflow;
 #endif
 
 } tNFC_CB;

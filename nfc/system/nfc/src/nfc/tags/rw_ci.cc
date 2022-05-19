@@ -48,6 +48,8 @@
 static char* rw_ci_get_state_name(uint8_t state);
 #endif
 
+#ifdef ST21NFC
+
 static bool rw_ci_send_to_lower(NFC_HDR* p_c_apdu);
 
 static void rw_ci_handle_error(tNFC_STATUS status, uint8_t sw1, uint8_t sw2);
@@ -73,8 +75,7 @@ static bool rw_ci_send_to_lower(NFC_HDR* p_c_apdu) {
   //#endif
 
   if (NFC_SendData(NFC_RF_CONN_ID, p_c_apdu) != NFC_STATUS_OK) {
-    LOG(ERROR) << StringPrintf(
-        "rw_ci_send_to_lower (): NFC_SendData () failed");
+    LOG(ERROR) << StringPrintf("%s; NFC_SendData () failed", __func__);
     return false;
   }
 
@@ -99,9 +100,9 @@ static void rw_ci_handle_error(tNFC_STATUS status, uint8_t sw1, uint8_t sw2) {
   tRW_EVENT event = NFC_STATUS_OK;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "rw_ci_handle_error (): status:0x%02X, sw1:0x%02X, sw2:0x%02X, "
+      "%s; status:0x%02X, sw1:0x%02X, sw2:0x%02X, "
       "state:0x%X",
-      status, sw1, sw2, p_ci->state);
+      __func__, status, sw1, sw2, p_ci->state);
 
   nfc_stop_quick_timer(&p_ci->timer);
 
@@ -168,13 +169,12 @@ static void rw_ci_handle_error(tNFC_STATUS status, uint8_t sw1, uint8_t sw2) {
 *******************************************************************************/
 void rw_ci_process_timeout(TIMER_LIST_ENT* p_tle) {
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("rw_ci_process_timeout () event=%d", p_tle->event);
+      << StringPrintf("%s; event=%d", __func__, p_tle->event);
 
   if (p_tle->event == NFC_TTYPE_RW_CI_RESPONSE) {
     rw_ci_handle_error(NFC_STATUS_TIMEOUT, 0, 0);
   } else {
-    LOG(ERROR) << StringPrintf("rw_ci_process_timeout () unknown event=%d",
-                               p_tle->event);
+    LOG(ERROR) << StringPrintf("%s; unknown event=%d", __func__, p_tle->event);
   }
 }
 
@@ -200,16 +200,12 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
 #endif
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("rw_ci_data_cback () event = 0x%X", event);
+      << StringPrintf("%s; event = 0x%X", __func__, event);
 
-#ifdef ST21NFC
   // Case data is fragmented, do not stop time until complete frame received
   if (event != NFC_DATA_START_CEVT) {
     nfc_stop_quick_timer(&p_ci->timer);
   }
-#else
-  nfc_stop_quick_timer(&p_ci->timer);
-#endif
 
   switch (event) {
     case NFC_DEACTIVATE_CEVT:
@@ -242,17 +238,12 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
       return;
   }
 
-    //#if (BT_TRACE_PROTOCOL == true)
-    //    if (p_ci->state != RW_CI_STATE_IDLE)
-    //        DispRWT4Tags (p_r_apdu, true);
-    //#endif
-
 #if (BT_TRACE_VERBOSE == true)
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
       "RW CI state: <%s (%d)>", rw_ci_get_state_name(p_ci->state), p_ci->state);
 #else
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s - RW CI state: %d", __func__, p_ci->state);
+      << StringPrintf("%s; RW CI state: %d", __func__, p_ci->state);
 #endif
 
   switch (p_ci->state) {
@@ -261,11 +252,11 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
 /* forward to upper layer without parsing */
 #if (BT_TRACE_VERBOSE == true)
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s - RW CI Raw Frame: Len [0x%X] Status [%s]", __func__,
+          "%s; RW CI Raw Frame: Len [0x%X] Status [%s]", __func__,
           p_r_apdu->len, NFC_GetStatusName(p_data->data.status));
 #else
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s - RW CI Raw Frame: Len [0x%X] Status [0x%X]",
+          << StringPrintf("%s; RW CI Raw Frame: Len [0x%X] Status [0x%X]",
                           __func__, p_r_apdu->len, p_data->data.status);
 #endif
       if (rw_cb.p_cback) {
@@ -316,8 +307,7 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
       break;
 
     default:
-      LOG(ERROR) << StringPrintf("rw_ci_data_cback (): invalid state=%d",
-                                 p_ci->state);
+      LOG(ERROR) << StringPrintf("%s; invalid state=%d", __func__, p_ci->state);
       GKI_freebuf(p_r_apdu);
       break;
   }
@@ -325,7 +315,7 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
 #if (BT_TRACE_VERBOSE == true)
   if (begin_state != p_ci->state) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-        "%s - RW CI state changed:<%s> -> <%s>", __func__,
+        "%s; RW CI state changed:<%s> -> <%s>", __func__,
         rw_ci_get_state_name(begin_state), rw_ci_get_state_name(p_ci->state));
   }
 #endif
@@ -343,7 +333,7 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
 tNFC_STATUS rw_ci_select(void) {
   tRW_CI_CB* p_ci = &rw_cb.tcb.ci;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("rw_ci_select ()");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 
   NFC_SetStaticRfCback(rw_ci_data_cback);
 
@@ -377,7 +367,7 @@ tNFC_STATUS RW_CiPresenceCheck(void) {
   NFC_HDR* p_data;
   uint8_t* p;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("RW_CiPresenceCheck () ");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s ", __func__);
 
   /* If RW_SelectTagType was not called (no conn_callback) return failure */
   if (!rw_cb.p_cback) {
@@ -389,9 +379,9 @@ tNFC_STATUS RW_CiPresenceCheck(void) {
     (*rw_cb.p_cback)(RW_CI_PRESENCE_CHECK_EVT, &evt_data);
   } else {
     status = false;
-    /* use empty I block for presence check */
-    if ((p_data = (NFC_HDR*)GKI_getbuf(NCI_MSG_OFFSET_SIZE +
-                                       NCI_DATA_HDR_SIZE)) != nullptr) {
+    /* use I block of length 1 for presence check */
+    if ((p_data = (NFC_HDR*)GKI_getbuf(sizeof(NFC_HDR) + NCI_MSG_OFFSET_SIZE +
+                                       NCI_DATA_HDR_SIZE + 1)) != nullptr) {
       p_data->offset = NCI_MSG_OFFSET_SIZE + NCI_DATA_HDR_SIZE;
       p = (uint8_t*)(p_data + 1) + p_data->offset;
       UINT8_TO_STREAM(p, 0xB2);
@@ -423,16 +413,16 @@ tNFC_STATUS RW_CiPresenceCheck(void) {
 **      NFC_STATUS_FAILED: other error
 **
 *****************************************************************************/
-tNFC_STATUS RW_CiSendAttrib(void) {
+tNFC_STATUS RW_CiSendAttrib(uint8_t* nfcid0) {
   NFC_HDR* p_c_apdu;
   uint8_t* p;
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("RW_CiSendAttrib ()");
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 
   p_c_apdu = (NFC_HDR*)GKI_getpoolbuf(NFC_RW_POOL_ID);
 
   if (!p_c_apdu) {
-    LOG(ERROR) << StringPrintf("RW_CiSendAttrib (): Cannot allocate buffer");
+    LOG(ERROR) << StringPrintf("%s; Cannot allocate buffer", __func__);
     return false;
   }
 
@@ -440,10 +430,10 @@ tNFC_STATUS RW_CiSendAttrib(void) {
   p = (uint8_t*)(p_c_apdu + 1) + p_c_apdu->offset;
 
   UINT8_TO_BE_STREAM(p, 0x1D);
-  UINT8_TO_BE_STREAM(p, 0x00);
-  UINT8_TO_BE_STREAM(p, 0x00);
-  UINT8_TO_BE_STREAM(p, 0x00);
-  UINT8_TO_BE_STREAM(p, 0x00);
+  UINT8_TO_BE_STREAM(p, nfcid0[0]);
+  UINT8_TO_BE_STREAM(p, nfcid0[1]);
+  UINT8_TO_BE_STREAM(p, nfcid0[2]);
+  UINT8_TO_BE_STREAM(p, nfcid0[3]);
   UINT8_TO_BE_STREAM(p, 0x00);
   UINT8_TO_BE_STREAM(p, 0x08);
   UINT8_TO_BE_STREAM(p, 0x01);
@@ -483,12 +473,12 @@ static void rw_ci_send_uid(void) {
   uint8_t* p;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "RW_CiSendUid () - ATTRIB_RES = %02X", rw_cb.tcb.ci.attrib_res[0]);
+      "%s; ATTRIB_RES = %02X", __func__, rw_cb.tcb.ci.attrib_res[0]);
 
   p_c_apdu = (NFC_HDR*)GKI_getpoolbuf(NFC_RW_POOL_ID);
 
   if (!p_c_apdu) {
-    LOG(ERROR) << StringPrintf("RW_CiSendUid (): Cannot allocate buffer");
+    LOG(ERROR) << StringPrintf("%s; Cannot allocate buffer", __func__);
     return;
   }
 
@@ -543,3 +533,5 @@ static char* rw_ci_get_state_name(uint8_t state) {
 }
 
 #endif
+
+#endif /* ST21NFC */

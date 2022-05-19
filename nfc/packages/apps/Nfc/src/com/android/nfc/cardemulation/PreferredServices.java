@@ -47,6 +47,7 @@ import android.os.UserHandle;
 import android.provider.Settings;
 import android.provider.Settings.SettingNotFoundException;
 import android.util.Log;
+import android.util.proto.ProtoOutputStream;
 import com.android.nfc.ForegroundUtils;
 import com.android.nfc.NfcService;
 import com.st.android.nfc_extensions.StApduServiceInfo;
@@ -115,7 +116,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
             RegisteredServicesCache serviceCache,
             RegisteredAidCache aidCache,
             Callback callback) {
-
         if (DBG) Log.d(TAG, "constructor");
 
         mContext = context;
@@ -417,7 +417,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public boolean setDefaultForNextTap(ComponentName service) {
-
         if (service != null) {
             if (DBG) Log.d(TAG, "setDefaultForNextTap() - service: " + service.flattenToString());
         } else {
@@ -433,7 +432,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public void onServicesUpdated() {
-
         // Check if pending overflow resolution
         if (mIsPendingOverflowResolution == true) {
 
@@ -495,7 +493,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
 
     // Verifies whether a service is allowed to register as preferred
     boolean isForegroundAllowedLocked(ComponentName service) {
-
         if (service != null) {
             if (DBG)
                 Log.d(TAG, "isForegroundAllowedLocked() - service: " + service.flattenToString());
@@ -518,7 +515,7 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
                             + "removed");
             return false;
         }
-        // Do some sanity checking
+        // Do some quick checking
         if (!mPaymentDefaults.preferForeground) {
             // Foreground apps are not allowed to override payment default
             // Check if this app registers payment AIDs, in which case we'll fail anyway
@@ -564,7 +561,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public boolean registerPreferredForegroundService(ComponentName service, int callingUid) {
-
         if (service != null) {
             if (DBG)
                 Log.d(
@@ -613,7 +609,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     boolean unregisterForegroundService(int uid) {
-
         if (DBG) Log.d(TAG, "unregisterForegroundService()");
 
         boolean success = false;
@@ -631,7 +626,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public boolean unregisteredPreferredForegroundService(int callingUid) {
-
         if (DBG) Log.d(TAG, "unregisteredPreferredForegroundService()");
 
         // Verify the calling UID is in the foreground
@@ -645,7 +639,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
 
     @Override
     public void onUidToBackground(int uid) {
-
         if (DBG) Log.d(TAG, "onUidToBackground()");
         // reset flags for foreground
         NfcService.getInstance().setForegroundAllowed(false, "SIM");
@@ -654,7 +647,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public void onHostEmulationActivated() {
-
         if (DBG) Log.d(TAG, "onHostEmulationActivated()");
 
         synchronized (mLock) {
@@ -663,7 +655,6 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public void onHostEmulationDeactivated() {
-
         if (DBG) Log.d(TAG, "onHostEmulationDeactivated()");
 
         // If we had any next tap defaults set, clear them out
@@ -691,14 +682,12 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     }
 
     public void onUserSwitched(int userId) {
-
         if (DBG) Log.d(TAG, "onUserSwitched()");
 
         loadDefaultsFromSettings(userId);
     }
 
     public boolean packageHasPreferredService(String packageName) {
-
         if (DBG) Log.d(TAG, "packageHasPreferredService() - packageName: " + packageName);
 
         if (packageName == null) return false;
@@ -735,5 +724,35 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
                 "HCENfc_PreferredServices -         Payment settings allows override: "
                         + mPaymentDefaults.preferForeground);
         pw.println("");
+    }
+
+    /**
+     * Dump debugging information as a PreferredServicesProto
+     *
+     * <p>Note: See proto definition in frameworks/base/core/proto/android/nfc/card_emulation.proto
+     * When writing a nested message, must call {@link ProtoOutputStream#start(long)} before and
+     * {@link ProtoOutputStream#end(long)} after. Never reuse a proto field number. When removing a
+     * field, mark it as reserved.
+     */
+    void dumpDebug(ProtoOutputStream proto) {
+        if (mForegroundCurrent != null) {
+            mForegroundCurrent.dumpDebug(proto, PreferredServicesProto.FOREGROUND_CURRENT);
+        }
+        if (mPaymentDefaults.currentPreferred != null) {
+            mPaymentDefaults.currentPreferred.dumpDebug(
+                    proto, PreferredServicesProto.FOREGROUND_CURRENT);
+        }
+        if (mNextTapDefault != null) {
+            mNextTapDefault.dumpDebug(proto, PreferredServicesProto.NEXT_TAP_DEFAULT);
+        }
+        proto.write(PreferredServicesProto.FOREGROUND_UID, mForegroundUid);
+        if (mForegroundRequested != null) {
+            mForegroundRequested.dumpDebug(proto, PreferredServicesProto.FOREGROUND_REQUESTED);
+        }
+        if (mPaymentDefaults.settingsDefault != null) {
+            mPaymentDefaults.settingsDefault.dumpDebug(
+                    proto, PreferredServicesProto.SETTINGS_DEFAULT);
+        }
+        proto.write(PreferredServicesProto.PREFER_FOREGROUND, mPaymentDefaults.preferForeground);
     }
 }

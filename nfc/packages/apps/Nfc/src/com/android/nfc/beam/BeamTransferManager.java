@@ -97,7 +97,7 @@ public class BeamTransferManager
 
     static final String BEAM_NOTIFICATION_CHANNEL = "beam_notification_channel";
 
-    static final String ACTION_WHITELIST_DEVICE = "android.btopp.intent.action.WHITELIST_DEVICE";
+    static final String ACTION_ALLOWLIST_DEVICE = "android.btopp.intent.action.WHITELIST_DEVICE";
 
     static final String ACTION_STOP_BLUETOOTH_TRANSFER =
             "android.btopp.intent.action.STOP_HANDOVER_TRANSFER";
@@ -177,9 +177,9 @@ public class BeamTransferManager
         mNotificationManager.createNotificationChannel(notificationChannel);
     }
 
-    void whitelistOppDevice(BluetoothDevice device) {
-        if (DBG) Log.d(TAG, "Whitelisting " + device + " for BT OPP");
-        Intent intent = new Intent(ACTION_WHITELIST_DEVICE);
+    void allowlistOppDevice(BluetoothDevice device) {
+        if (DBG) Log.d(TAG, "Allowlist " + device + " for BT OPP");
+        Intent intent = new Intent(ACTION_ALLOWLIST_DEVICE);
         intent.setPackage(mContext.getString(R.string.bluetooth_package));
         intent.putExtra(BluetoothDevice.EXTRA_DEVICE, device);
         intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
@@ -209,8 +209,8 @@ public class BeamTransferManager
         this.mProgress = progress;
 
         // We're still receiving data from this device - keep it in
-        // the whitelist for a while longer
-        if (mIncoming && mRemoteDevice != null) whitelistOppDevice(mRemoteDevice);
+        // the allowlist for a while longer
+        if (mIncoming && mRemoteDevice != null) allowlistOppDevice(mRemoteDevice);
 
         updateStateAndNotification(STATE_IN_PROGRESS);
     }
@@ -358,7 +358,12 @@ public class BeamTransferManager
                 notBuilder.setContentText(mContext.getString(R.string.beam_tap_to_view));
                 Intent viewIntent = buildViewIntent();
                 PendingIntent contentIntent =
-                        PendingIntent.getActivity(mContext, mTransferId, viewIntent, 0, null);
+                        PendingIntent.getActivity(
+                                mContext,
+                                mTransferId,
+                                viewIntent,
+                                PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE,
+                                null);
 
                 notBuilder.setContentIntent(contentIntent);
             }
@@ -409,41 +414,30 @@ public class BeamTransferManager
         // Check the amount of files we received in this transfer;
         // If more than one, create a separate directory for it.
         String extRoot = Environment.getExternalStorageDirectory().getPath();
-        File beamPath = new File(extRoot + "/" + BEAM_DIR);
 
-        if (!checkMediaStorage(beamPath) || mUris.size() == 0) {
-            Log.e(TAG, "Media storage not valid or no uris received.");
+        if (mUris.size() == 0) {
+            Log.e(TAG, "No uris received.");
             updateStateAndNotification(STATE_FAILED);
             return;
-        }
-
-        if (mUris.size() > 1) {
-            beamPath = generateMultiplePath(extRoot + "/" + BEAM_DIR + "/");
-            if (!beamPath.isDirectory() && !beamPath.mkdir()) {
-                Log.e(TAG, "Failed to create multiple path " + beamPath.toString());
-                updateStateAndNotification(STATE_FAILED);
-                return;
-            }
         }
 
         for (int i = 0; i < mUris.size(); i++) {
             Uri uri = mUris.get(i);
             String mimeType = mTransferMimeTypes.get(i);
 
-            File srcFile = new File(uri.getPath());
+            // This is a fix for changes done in BT by Android R
+            // This works only if the filename received from BT in the URI matches the stored
+            // filename.
+            // Some corner cases may not work, for example if several copies of the file exist
+            // i.e. file (1).img, file (2).img etc..
+            // Changes in BT side would be required otherwise to pass the right path.
+            // File srcFile = new File(uri.getPath());
+            File srcFile = new File(extRoot + "/Download/" + uri.getPath());
 
-            File dstFile =
-                    generateUniqueDestination(beamPath.getAbsolutePath(), uri.getLastPathSegment());
-            Log.d(TAG, "Renaming from " + srcFile);
-            if (!srcFile.renameTo(dstFile)) {
-                if (DBG) Log.d(TAG, "Failed to rename from " + srcFile + " to " + dstFile);
-                srcFile.delete();
-                return;
-            } else {
-                mPaths.add(dstFile.getAbsolutePath());
-                mMimeTypes.put(dstFile.getAbsolutePath(), mimeType);
-                if (DBG) Log.d(TAG, "Did successful rename from " + srcFile + " to " + dstFile);
-            }
+            if (DBG) Log.d(TAG, "Bluetooth source file: " + srcFile.toString());
+
+            mPaths.add(srcFile.getAbsolutePath());
+            mMimeTypes.put(srcFile.getAbsolutePath(), mimeType);
         }
 
         // We can either add files to the media provider, or provide an ACTION_VIEW
@@ -518,6 +512,7 @@ public class BeamTransferManager
 
     PendingIntent buildCancelIntent() {
         Intent intent = new Intent(BeamStatusReceiver.ACTION_CANCEL_HANDOVER_TRANSFER);
+        intent.setPackage("com.android.nfc");
         intent.putExtra(BeamStatusReceiver.EXTRA_ADDRESS, mRemoteDevice.getAddress());
         intent.putExtra(
                 BeamStatusReceiver.EXTRA_INCOMING,
@@ -526,7 +521,10 @@ public class BeamTransferManager
                         : BeamStatusReceiver.DIRECTION_OUTGOING);
         PendingIntent pi =
                 PendingIntent.getBroadcast(
-                        mContext, mTransferId, intent, PendingIntent.FLAG_ONE_SHOT);
+                        mContext,
+                        mTransferId,
+                        intent,
+                        PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
 
         return pi;
     }

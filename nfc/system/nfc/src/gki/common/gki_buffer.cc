@@ -17,6 +17,7 @@
  ******************************************************************************/
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
 #include "gki_int.h"
 
 #if (GKI_NUM_TOTAL_BUF_POOLS > 16)
@@ -27,6 +28,8 @@
 static void gki_add_to_pool_list(uint8_t pool_id);
 static void gki_remove_from_pool_list(uint8_t pool_id);
 #endif /*  BTU_STACK_LITE_ENABLED == FALSE */
+
+extern bool nfc_debug_enabled;
 
 using android::base::StringPrintf;
 
@@ -252,9 +255,63 @@ void GKI_init_q(BUFFER_Q* p_q) {
 **
 *******************************************************************************/
 void* GKI_getbuf(uint16_t size) {
-  uint8_t i;
-  FREE_QUEUE_T* Q;
   BUFFER_HDR_T* p_hdr;
+  FREE_QUEUE_T* Q;
+
+#if defined(DYN_ALLOC) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  if (size == 0 || size > (USHRT_MAX - 3)) {
+    LOG(ERROR) << StringPrintf("getbuf: Requested size(%d) is invalid", size);
+    android_errorWriteLog(0x534e4554, "205729183");
+#ifndef DYN_ALLOC
+    abort();
+#else
+    return (nullptr);
+#endif
+  }
+
+  size = ALIGN_POOL(size);
+  size_t total_sz = size + sizeof(BUFFER_HDR_T)
+#if (GKI_ENABLE_BUF_CORRUPTION_CHECK == TRUE)
+                    + sizeof(uint32_t);
+#else
+      ;
+#endif
+  p_hdr = (BUFFER_HDR_T*)GKI_os_malloc(total_sz);
+  if (!p_hdr) {
+    LOG(ERROR) << StringPrintf("unable to allocate buffer!!!!!");
+#ifndef DYN_ALLOC
+    abort();
+#else
+    return (nullptr);
+#endif
+  }
+
+  memset(p_hdr, 0, total_sz);
+
+#if (GKI_ENABLE_BUF_CORRUPTION_CHECK == TRUE)
+  *(uint32_t*)((uint8_t*)p_hdr + BUFFER_HDR_SIZE + size) = MAGIC_NO;
+#endif
+  p_hdr->task_id = GKI_get_taskid();
+  p_hdr->status = BUF_STATUS_UNLINKED;
+  p_hdr->p_next = nullptr;
+  p_hdr->Type = 0;
+
+  p_hdr->q_id = 0;
+  p_hdr->size = size;
+
+  GKI_disable();
+  Q = &gki_cb.com.freeq[p_hdr->q_id];
+  if (++Q->cur_cnt > Q->max_cnt) Q->max_cnt = Q->cur_cnt;
+  GKI_enable();
+#ifndef ST21NFC
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s %p %d:%d", __func__, ((uint8_t*)p_hdr + BUFFER_HDR_SIZE), Q->cur_cnt,
+      Q->max_cnt);
+#endif
+  UNUSED(gki_alloc_free_queue);
+  return (void*)((uint8_t*)p_hdr + BUFFER_HDR_SIZE);
+#else
+  uint8_t i;
   tGKI_COM_CB* p_cb = &gki_cb.com;
 
   if (size == 0) {
@@ -284,14 +341,14 @@ void* GKI_getbuf(uint16_t size) {
     Q = &p_cb->freeq[p_cb->pool_list[i]];
     if (Q->cur_cnt < Q->total) {
       if (Q->p_first == nullptr && gki_alloc_free_queue(i) != true) {
-        LOG(ERROR) << StringPrintf("out of buffer");
+        LOG(ERROR) << StringPrintf("%s; out of buffer", __func__);
         GKI_enable();
         return nullptr;
       }
 
       if (Q->p_first == nullptr) {
         /* gki_alloc_free_queue() failed to alloc memory */
-        LOG(ERROR) << StringPrintf("fail alloc free queue");
+        LOG(ERROR) << StringPrintf("%s; fail alloc free queue", __func__);
         GKI_enable();
         return nullptr;
       }
@@ -314,11 +371,12 @@ void* GKI_getbuf(uint16_t size) {
     }
   }
 
-  LOG(ERROR) << StringPrintf("unable to allocate buffer!!!!!");
+  LOG(ERROR) << StringPrintf("%s; unable to allocate buffer!!!!!", __func__);
 
   GKI_enable();
 
   return (nullptr);
+#endif
 }
 
 /*******************************************************************************
@@ -338,6 +396,39 @@ void* GKI_getbuf(uint16_t size) {
 **
 *******************************************************************************/
 void* GKI_getpoolbuf(uint8_t pool_id) {
+#if defined(DYN_ALLOC) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  uint16_t size = 0;
+  switch (pool_id) {
+    // NFC_NCI_POOL_ID, NFC_RW_POOL_ID and NFC_CE_POOL_ID are all redefined to
+    // GKI_POOL_ID_2.
+    case GKI_POOL_ID_2:
+      size = GKI_BUF2_SIZE;
+      break;
+
+    // LLCP_POOL_ID, GKI_MAX_BUF_SIZE_POOL_ID are redefined to GKI_POOL_ID_3.
+    case GKI_POOL_ID_3:
+      size = GKI_BUF3_SIZE;
+      break;
+
+#ifdef ST21NFC
+    // Fragmented data
+    case GKI_POOL_ID_4:
+      size = GKI_BUF4_SIZE;
+      break;
+#endif
+
+    default:
+      LOG(ERROR) << StringPrintf("Unknown pool ID: %d", pool_id);
+#ifndef DYN_ALLOC
+      abort();
+#else
+      return (nullptr);
+#endif
+      break;
+  }
+
+  return GKI_getbuf(size);
+#else
   FREE_QUEUE_T* Q;
   BUFFER_HDR_T* p_hdr;
   tGKI_COM_CB* p_cb = &gki_cb.com;
@@ -354,7 +445,7 @@ void* GKI_getpoolbuf(uint8_t pool_id) {
 
     if (Q->p_first == nullptr) {
       /* gki_alloc_free_queue() failed to alloc memory */
-      LOG(ERROR) << StringPrintf("fail alloc free queue");
+      LOG(ERROR) << StringPrintf("%s; fail alloc free queue", __func__);
       return nullptr;
     }
 
@@ -381,6 +472,7 @@ void* GKI_getpoolbuf(uint8_t pool_id) {
 
   /* try for free buffers in public pools */
   return (GKI_getbuf(p_cb->freeq[pool_id].size));
+#endif
 }
 
 /*******************************************************************************
@@ -396,8 +488,8 @@ void* GKI_getpoolbuf(uint8_t pool_id) {
 **
 *******************************************************************************/
 void GKI_freebuf(void* p_buf) {
-  FREE_QUEUE_T* Q;
   BUFFER_HDR_T* p_hdr;
+  FREE_QUEUE_T* Q;
 
 #if (GKI_ENABLE_BUF_CORRUPTION_CHECK == TRUE)
   if (!p_buf || gki_chk_buf_damage(p_buf)) {
@@ -418,6 +510,14 @@ void GKI_freebuf(void* p_buf) {
     return;
   }
 
+#if defined(DYN_ALLOC) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  GKI_disable();
+  Q = &gki_cb.com.freeq[p_hdr->q_id];
+  if (Q->cur_cnt > 0) Q->cur_cnt--;
+  GKI_enable();
+
+  GKI_os_free(p_hdr);
+#else
   GKI_disable();
 
   /*
@@ -436,8 +536,7 @@ void GKI_freebuf(void* p_buf) {
   if (Q->cur_cnt > 0) Q->cur_cnt--;
 
   GKI_enable();
-
-  return;
+#endif
 }
 
 /*******************************************************************************
@@ -456,6 +555,9 @@ uint16_t GKI_get_buf_size(void* p_buf) {
 
   p_hdr = (BUFFER_HDR_T*)((uint8_t*)p_buf - BUFFER_HDR_SIZE);
 
+#if defined(DYN_ALLOC) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  return p_hdr->size;
+#else
   if ((uintptr_t)p_hdr & 1) return (0);
 
   if (p_hdr->q_id < GKI_NUM_TOTAL_BUF_POOLS) {
@@ -463,6 +565,7 @@ uint16_t GKI_get_buf_size(void* p_buf) {
   }
 
   return (0);
+#endif
 }
 
 /*******************************************************************************
@@ -484,10 +587,11 @@ bool gki_chk_buf_damage(void* p_buf) {
 
   if (*magic == MAGIC_NO) return false;
 
+  LOG(ERROR) << StringPrintf("%s; 0x%x %p", __func__, *magic, p_buf);
   return true;
 
 #else
-
+  UNUSED(p_buf);
   return false;
 
 #endif
@@ -1213,10 +1317,35 @@ void GKI_delete_pool(uint8_t pool_id) {
 **
 *******************************************************************************/
 uint16_t GKI_get_pool_bufsize(uint8_t pool_id) {
+#if defined(DYN_ALLOC) || defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  uint16_t size = 0;
+  switch (pool_id) {
+    case GKI_POOL_ID_0:
+      size = GKI_BUF0_SIZE;
+      break;
+    case GKI_POOL_ID_1:
+      size = GKI_BUF1_SIZE;
+      break;
+    case GKI_POOL_ID_2:
+      size = GKI_BUF2_SIZE;
+      break;
+    case GKI_POOL_ID_3:
+      size = GKI_BUF3_SIZE;
+      break;
+      /* Here could be more pool ids, but they are not used in the current
+       * implementation */
+    default:
+      LOG(ERROR) << StringPrintf("Unknown pool ID: %d", pool_id);
+      return (0);
+      break;
+  }
+  return (size);
+#else
   if (pool_id < GKI_NUM_TOTAL_BUF_POOLS)
     return (gki_cb.com.freeq[pool_id].size);
 
   return (0);
+#endif
 }
 
 /*******************************************************************************
@@ -1234,6 +1363,12 @@ uint16_t GKI_get_pool_bufsize(uint8_t pool_id) {
 uint16_t GKI_poolutilization(uint8_t pool_id) {
   FREE_QUEUE_T* Q;
 
+#if (defined(ST21NFC) && defined(DYN_ALLOC))
+  UNUSED(pool_id);
+  Q = &gki_cb.com.freeq[0];
+  return (Q->max_cnt * 100) / (GKI_BUF0_MAX + GKI_BUF1_MAX + GKI_BUF2_MAX +
+                               GKI_BUF3_MAX + GKI_BUF4_MAX);
+#else
   if (pool_id >= GKI_NUM_TOTAL_BUF_POOLS) return (100);
 
   Q = &gki_cb.com.freeq[pool_id];
@@ -1241,4 +1376,5 @@ uint16_t GKI_poolutilization(uint8_t pool_id) {
   if (Q->total == 0) return (100);
 
   return ((Q->cur_cnt * 100) / Q->total);
+#endif
 }
