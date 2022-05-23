@@ -32,13 +32,13 @@ PRODUCT_COPY_FILES += \
 ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
    PRODUCT_COPY_FILES += \
    vendor/st/nfc/system/nfc/conf/libnfc-nci.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
-   vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
+   vendor/st/nfc/st21nfc/conf/libnfc-hal-st.conf.st21nfc:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
 else
   # Configuration files for user build, remove some logs for GSMA certif
    PRODUCT_COPY_FILES += \
    vendor/st/nfc/system/nfc/conf/libnfc-nci.conf.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
-   vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
+   vendor/st/nfc/st21nfc/conf/libnfc-hal-st.conf.st21nfc.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
 endif
 
