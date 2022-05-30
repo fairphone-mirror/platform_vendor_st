@@ -10,8 +10,8 @@
 #DEVICE_MANIFEST_FILE += vendor/st/nfc/st21nfc/conf/manifest_nfc.xml
 
 # Copy the correct parameters of the NFC controller depending on the hardware layout and CLF version.
-#PRODUCT_COPY_FILES += \
-#      $(NFC_RF_CONFIG_PATH)/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
+PRODUCT_COPY_FILES += \
+      vendor/st/nfc/st21nfc/conf/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
 
 ################################################
 ## Configuration for ST NFC packages
