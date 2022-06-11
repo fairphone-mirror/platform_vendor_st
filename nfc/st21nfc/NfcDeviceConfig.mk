@@ -44,8 +44,8 @@ PRODUCT_COPY_FILES += \
 ################################################
 ## NFC Forum testing support (Analog / Digital / TagOp / LLCP/SNEP)
 ## The following package can be safely removed if you don t plan to use DTA:
-PRODUCT_PACKAGES += \
-   StDta
+#PRODUCT_PACKAGES += \
+#   StDta
 
 ################################################
 ## Factory tests support
