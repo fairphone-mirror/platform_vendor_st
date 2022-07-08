@@ -135,11 +135,13 @@ public class HostEmulationManager {
         new Handler(Looper.getMainLooper())
                 .post(
                         () -> {
-                            if (DBG)
-                                Log.d(
-                                        TAG,
-                                        "onPreferredPaymentServiceChanged() - service: "
-                                                + service.flattenToString());
+                            if (service != null) {
+                                if (DBG)
+                                    Log.d(
+                                            TAG,
+                                            "onPreferredPaymentServiceChanged() - service: "
+                                                    + service.flattenToString());
+                            }
 
                             synchronized (mLock) {
                                 if (service != null) {
@@ -153,11 +155,13 @@ public class HostEmulationManager {
     }
 
     public void onPreferredForegroundServiceChanged(ComponentName service) {
-        if (DBG)
-            Log.d(
-                    TAG,
-                    "onPreferredForegroundServiceChanged() - service: "
-                            + service.flattenToString());
+        if (service != null) {
+            if (DBG)
+                Log.d(
+                        TAG,
+                        "onPreferredForegroundServiceChanged() - service: "
+                                + service.flattenToString());
+        }
 
         synchronized (mLock) {
             if (service != null) {
