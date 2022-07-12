@@ -672,7 +672,7 @@ public class CardEmulationManager
             NfcPermissions.validateUserId(userId);
             NfcPermissions.enforceUserPermissions(mContext);
             NfcPermissions.enforcePreferredPaymentInfoPermissions(mContext);
-            if (!mServiceCache.getStService(userId, mAidCache.getPreferredService())) {
+            if (mServiceCache.getStService(userId, mAidCache.getPreferredService()) == null) {
                 return null;
             }
             return mServiceCache
