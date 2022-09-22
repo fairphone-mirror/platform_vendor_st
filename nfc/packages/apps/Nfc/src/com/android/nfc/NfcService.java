@@ -5638,6 +5638,17 @@ public class NfcService implements DeviceHostListener {
                     || mNfcPreferredPaymentChangedInstalledPackages.isEmpty()) {
                 return null;
             }
+            if (mSEService == null) {
+                Log.d(
+                        TAG,
+                        "NfcServiceHandler - getNfcPreferredPaymentChangedSEAccessAllowedPackages() - mSEService still null");
+                mSEService =
+                        ISecureElementService.Stub.asInterface(
+                                ServiceManager.getService(Context.SECURE_ELEMENT_SERVICE));
+                if (mSEService == null) {
+                    return null;
+                }
+            }
             String[] readers = null;
             try {
                 readers = mSEService.getReaders();
