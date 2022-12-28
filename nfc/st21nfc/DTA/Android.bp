@@ -1,0 +1,11 @@
+
+android_app_import {
+    name: "StDta",
+    system_ext_specific: true,
+    owner: "st",
+    dex_preopt: {
+        enabled: false,
+    },
+    apk: "bin/StDta.apk",
+    certificate: "platform",
+}
