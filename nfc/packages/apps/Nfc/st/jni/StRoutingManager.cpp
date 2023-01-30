@@ -1247,6 +1247,8 @@ void StRoutingManager::updateDefaultRoute() {
       mRoutingEvent.wait();
     } else {
       LOG(ERROR) << fn << "; Fail to register system code";
+      // still support SCBR routing for other NFCEEs
+      mIsScbrSupported = true;
     }
   } else {
     // Unregister System Code for routing

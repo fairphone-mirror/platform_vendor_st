@@ -36,13 +36,13 @@
 using android::base::StringPrintf;
 
 extern bool nfc_debug_enabled;
+static void deleteglobaldata(JNIEnv* e);
+static jobjectArray sTechPollBytes;
+static jobjectArray gtechActBytes;
+static int sLastSelectedTagId = 0;
 
-static jobjectArray techActBytes1;
-int selectedId = 0;
-static jobjectArray techPollBytes2;
 IntervalTimer gSelectCompleteTimer;
 static void selectCompleteCallBack(union sigval);
-static void deleteglobaldata(JNIEnv* e);
 
 static int tagUid[NFC_KOVIO_MAX_LEN];
 static int tagUidLen = 0;
@@ -317,6 +317,7 @@ void NfcTag::discoverTechnologies(tNFA_ACTIVATED& activationData) {
                       mNumTechList, mTechListIndex);
   if (mNumTechList >= MAX_NUM_TECHNOLOGY) {
     LOG(ERROR) << StringPrintf("%s; exceed max=%d", fn, MAX_NUM_TECHNOLOGY);
+    android_errorWriteLog(0x534e4554, "189942532");
     goto TheEnd;
   }
   mTechHandles[mNumTechList] = rfDetail.rf_disc_id;
@@ -637,27 +638,6 @@ TheEnd:
 
 /*******************************************************************************
 **
-** Function:        deleteglobaldata
-**
-** Description:     Deletes the global data reference after notifying to service
-**                  e: JVM environment.
-**
-** Returns:         None
-**
-*******************************************************************************/
-static void deleteglobaldata(JNIEnv* e) {
-  static const char fn[] = "deleteglobaldata";
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", fn);
-  if (techActBytes1 != NULL) {
-    e->DeleteGlobalRef(techActBytes1);
-  }
-  if (techPollBytes2 != NULL) {
-    e->DeleteGlobalRef(techPollBytes2);
-  }
-}
-
-/*******************************************************************************
-**
 ** Function:        createNativeNfcTag
 **
 ** Description:     Create a brand new Java NativeNfcTag object;
@@ -729,6 +709,27 @@ void NfcTag::createNativeNfcTag(tNFA_ACTIVATED& activationData) {
   } else {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s; Selecting next tag", fn);
+  }
+}
+
+/*******************************************************************************
+**
+** Function:        deleteglobaldata
+**
+** Description:     Deletes the global data reference after notifying to service
+**                  e: JVM environment.
+**
+** Returns:         None
+**
+*******************************************************************************/
+static void deleteglobaldata(JNIEnv* e) {
+  static const char fn[] = "deleteglobaldata";
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", fn);
+  if (sTechPollBytes != NULL) {
+    e->DeleteGlobalRef(sTechPollBytes);
+  }
+  if (gtechActBytes != NULL) {
+    e->DeleteGlobalRef(gtechActBytes);
   }
 }
 
@@ -829,17 +830,21 @@ void NfcTag::fillNativeNfcTagMembers3(JNIEnv* e, jclass tag_cls, jobject tag,
       e, e->NewObjectArray(mNumTechList, byteArrayClass.get(), 0));
   int len = 0;
   if (mTechListIndex == 0) {
-    techPollBytes2 =
+    sTechPollBytes =
         reinterpret_cast<jobjectArray>(e->NewGlobalRef(techPollBytes.get()));
   } else {
-    if (techPollBytes2 == NULL) {
-      techPollBytes2 =
+    if (sTechPollBytes == NULL) {
+      sTechPollBytes =
           reinterpret_cast<jobjectArray>(e->NewGlobalRef(techPollBytes.get()));
     }
+    /* Add previously activated tag's tech poll bytes also in the
+    list for multiprotocol tag*/
+
+    jobject techPollBytesObject;
+
     for (int j = 0; j < mTechListIndex; j++) {
-      ScopedLocalRef<jobject> obj1(e,
-                                   e->GetObjectArrayElement(techPollBytes2, j));
-      e->SetObjectArrayElement(techPollBytes.get(), j, obj1.get());
+      techPollBytesObject = e->GetObjectArrayElement(sTechPollBytes, j);
+      e->SetObjectArrayElement(techPollBytes.get(), j, techPollBytesObject);
     }
   }
 
@@ -936,10 +941,10 @@ void NfcTag::fillNativeNfcTagMembers3(JNIEnv* e, jclass tag_cls, jobject tag,
     }  // switch: every type of technology
     e->SetObjectArrayElement(techPollBytes.get(), i, pollBytes.get());
   }  // for: every technology in the array
-  if (techPollBytes2 != NULL && mTechListIndex != 0) {
-    e->DeleteGlobalRef(techPollBytes2);
+  if (sTechPollBytes != NULL && mTechListIndex != 0) {
+    e->DeleteGlobalRef(sTechPollBytes);
 
-    techPollBytes2 =
+    sTechPollBytes =
         reinterpret_cast<jobjectArray>(e->NewGlobalRef(techPollBytes.get()));
   }
   // for: every technology in the array
@@ -970,14 +975,14 @@ void NfcTag::fillNativeNfcTagMembers4(JNIEnv* e, jclass tag_cls, jobject tag,
   ScopedLocalRef<jclass> byteArrayClass(e, e->GetObjectClass(actBytes.get()));
   ScopedLocalRef<jobjectArray> techActBytes(
       e, e->NewObjectArray(mNumTechList, byteArrayClass.get(), 0));
+  jobject gtechActBytesObject;
   if (mTechListIndex == 0) {
-    techActBytes1 =
+    gtechActBytes =
         reinterpret_cast<jobjectArray>(e->NewGlobalRef(techActBytes.get()));
   } else {
     for (int j = 0; j < mTechListIndex; j++) {
-      ScopedLocalRef<jobject> obj1(e,
-                                   e->GetObjectArrayElement(techActBytes1, j));
-      e->SetObjectArrayElement(techActBytes.get(), j, obj1.get());
+      gtechActBytesObject = e->GetObjectArrayElement(gtechActBytes, j);
+      e->SetObjectArrayElement(techActBytes.get(), j, gtechActBytesObject);
     }
   }
   if (mNativeData == NULL) {
@@ -1102,9 +1107,9 @@ void NfcTag::fillNativeNfcTagMembers4(JNIEnv* e, jclass tag_cls, jobject tag,
     }
     e->SetObjectArrayElement(techActBytes.get(), i, actBytes.get());
   }  // for: every technology in the array
-  if (techActBytes1 != NULL && mTechListIndex != 0) {
-    e->DeleteGlobalRef(techActBytes1);
-    techActBytes1 =
+  if (gtechActBytes != NULL && mTechListIndex != 0) {
+    e->DeleteGlobalRef(gtechActBytes);
+    gtechActBytes =
         reinterpret_cast<jobjectArray>(e->NewGlobalRef(techActBytes.get()));
   }
   // for: every technology in the array
@@ -1375,11 +1380,11 @@ void NfcTag::selectTag(int idx) {
       if ((mTechLibNfcTypes[idx] != NFA_PROTOCOL_NFC_DEP) &&
           (mTechLibNfcTypes[idx] != NFA_PROTOCOL_MIFARE)) {
         foundIdx = idx;
-        selectedId = idx;
+        sLastSelectedTagId = idx;
       }
     } else if (mTechLibNfcTypes[idx] != NFA_PROTOCOL_NFC_DEP) {
       foundIdx = idx;
-      selectedId = idx;
+      sLastSelectedTagId = idx;
     }
   }
 
@@ -1438,12 +1443,12 @@ void NfcTag::selectFirstTag() {
       if ((mTechLibNfcTypes[i] != NFA_PROTOCOL_NFC_DEP) &&
           (mTechLibNfcTypes[i] != NFA_PROTOCOL_MIFARE)) {
         foundIdx = i;
-        selectedId = i;
+        sLastSelectedTagId = i;
         break;
       }
     } else if (mTechLibNfcTypes[i] != NFA_PROTOCOL_NFC_DEP) {
       foundIdx = i;
-      selectedId = i;
+      sLastSelectedTagId = i;
       break;
     }
   }
@@ -1487,16 +1492,16 @@ void NfcTag::selectFirstTag() {
 int NfcTag::checkNextValidProtocol(void) {
   static const char fn[] = "NfcTag::checkNextValidProtocol";
   DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s; mNumDiscTechList=%x, selectedId=%x", fn,
-                      mNumDiscTechList, selectedId);
+      << StringPrintf("%s; mNumDiscTechList=%x, sLastSelectedTagId=%x", fn,
+                      mNumDiscTechList, sLastSelectedTagId);
 
   int foundIdx = -1;
-  for (int i = selectedId; i < mNumDiscTechList; i++) {
+  for (int i = sLastSelectedTagId; i < mNumDiscTechList; i++) {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s; nfa target idx=%d h=0x%X; protocol=0x%X", fn, i,
                         mTechHandles[i], mTechLibNfcTypes[i]);
-    if (((mTechHandles[selectedId] == mTechHandles[i]) &&
-         (mTechLibNfcTypes[selectedId] != mTechLibNfcTypes[i])) &&
+    if (((mTechHandles[sLastSelectedTagId] == mTechHandles[i]) &&
+         (mTechLibNfcTypes[sLastSelectedTagId] != mTechLibNfcTypes[i])) &&
         (mTechLibNfcTypes[i] != NFA_PROTOCOL_NFC_DEP)) {
       foundIdx = i;
       break;
@@ -1529,15 +1534,15 @@ void NfcTag::selectNextTag() {
     return;
   }
 
-  for (int i = selectedId; i < mNumDiscTechList; i++) {
+  for (int i = sLastSelectedTagId; i < mNumDiscTechList; i++) {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s; nfa target idx=%d h=0x%X; protocol=0x%X", fn, i,
                         mTechHandles[i], mTechLibNfcTypes[i]);
-    if (((mTechHandles[selectedId] == mTechHandles[i]) &&
-         (mTechLibNfcTypes[selectedId] != mTechLibNfcTypes[i])) &&
+    if (((mTechHandles[sLastSelectedTagId] == mTechHandles[i]) &&
+         (mTechLibNfcTypes[sLastSelectedTagId] != mTechLibNfcTypes[i])) &&
         (mTechLibNfcTypes[i] != NFA_PROTOCOL_NFC_DEP)) {
+      sLastSelectedTagId = i;
       foundIdx = i;
-      selectedId = i;
       break;
     }
   }

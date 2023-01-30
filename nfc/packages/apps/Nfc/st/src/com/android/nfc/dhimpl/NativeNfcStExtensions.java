@@ -53,8 +53,6 @@ public class NativeNfcStExtensions {
 
     public native byte[] getHWVersion();
 
-    public native byte[] getSWVersion();
-
     public native int loopback();
 
     public native int getHceUserProp();

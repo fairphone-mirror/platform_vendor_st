@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.util.Log;
 import com.android.nfc.NfcService;
@@ -35,7 +36,8 @@ import com.android.nfc.handover.HandoverDataParser;
  */
 public class BeamManager implements Handler.Callback {
     private static final String TAG = "BeamManager";
-    private static final boolean DBG = false;
+    private static final boolean DBG =
+            SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
 
     private static final String ACTION_ALLOWLIST_DEVICE =
             "android.btopp.intent.action.WHITELIST_DEVICE";

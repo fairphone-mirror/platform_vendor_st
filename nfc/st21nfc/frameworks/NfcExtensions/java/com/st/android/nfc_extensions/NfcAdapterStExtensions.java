@@ -23,7 +23,6 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.util.Log;
-import com.st.android.nfc_dta_extensions.INfcAdapterStDtaExtensions;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -246,27 +245,6 @@ public final class NfcAdapterStExtensions {
 
         HwInfo hwInfo = new HwInfo(result);
         return hwInfo;
-    }
-
-    /**
-     * Get the SW versions of the NFC stack.
-     *
-     * @return An object of the type {@link SwVersion}.
-     *     <p>This object contains information about the NFC stack used for the ST21NFCD chip.
-     */
-    public SwVersion getSWVersion() {
-        byte[] result = null;
-        try {
-            result = sInterface.getSWVersion();
-        } catch (RemoteException e) {
-            attemptDeadServiceRecovery(e);
-        }
-        if (result != null) {
-            SwVersion swVersion = new SwVersion(result, frameworkVersion, tagVersion);
-
-            return swVersion;
-        }
-        return null;
     }
 
     /**
@@ -1340,17 +1318,6 @@ public final class NfcAdapterStExtensions {
         }
 
         return (!status);
-    }
-
-    public INfcAdapterStDtaExtensions getNfcAdapterStDtaExtensionsInterface() {
-        Log.i(TAG, "getNfcAdapterStDtaExtensionsInterface()");
-        try {
-            return sInterface.getNfcAdapterStDtaExtensionsInterface();
-        } catch (RemoteException e) {
-            attemptDeadServiceRecovery(e);
-        }
-
-        return null;
     }
 
     public INfcWalletAdapter getNfcWalletAdapterInterface() {

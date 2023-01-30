@@ -19,7 +19,6 @@
 package com.st.android.nfc_extensions;
 
 import com.st.android.nfc_extensions.ByteArray;
-import com.st.android.nfc_dta_extensions.INfcAdapterStDtaExtensions;
 import com.st.android.nfc_extensions.INfcSettingsAdapter;
 import com.st.android.nfc_extensions.INfcWalletAdapter;
 import com.st.android.nfc_extensions.INfcChargingAdapter;
@@ -32,8 +31,6 @@ interface INfcAdapterStExtensions {
 
     byte[] getFirmwareVersion();
     byte[] getHWVersion();
-
-    byte[] getSWVersion();
 
     int loopback();
 
@@ -80,8 +77,6 @@ interface INfcAdapterStExtensions {
 
     INfcWalletAdapter getNfcWalletAdapterInterface();
     boolean startNfcCharging( boolean switchon);
-
-    INfcAdapterStDtaExtensions getNfcAdapterStDtaExtensionsInterface();
 
     INfcSettingsAdapter getNfcSettingsAdapterInterface();
 

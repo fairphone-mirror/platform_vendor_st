@@ -159,125 +159,6 @@ static jbyteArray nativeNfcStExtensions_getCustomerData(JNIEnv *e, jobject) {
 
 /*******************************************************************************
 **
-** Function:        nativeNfcStExtensions_getSWVersion
-**
-** Description:     Connect to the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jbyteArray nativeNfcStExtensions_getSWVersion(JNIEnv *e, jobject) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter;", __func__);
-  jbyteArray result = NULL;
-  void *handle = 0;
-  int len = 0, res_len = 0;
-  const char *separator = "+";
-  char lib_path[PATH_MAX];
-  if (IS_64BIT) {
-    strlcpy(lib_path, "/system_ext/lib64/", sizeof(lib_path));
-  } else {
-    strlcpy(lib_path, "/system_ext/lib/", sizeof(lib_path));
-  }
-
-  char **temp;
-
-  // Get Core stack version - idx 1
-  strlcat(lib_path, "libstnfc-nci.so", sizeof(lib_path));
-  handle = dlopen(lib_path, RTLD_LAZY);
-  if (!handle) {
-    LOG(ERROR) << StringPrintf("%s; failed to load the library", __func__);
-    return NULL;
-  }
-  temp = (char **)dlsym(handle, "coreStackVersion");
-
-  if (temp == nullptr) {
-    LOG(ERROR) << StringPrintf("%s; failed to find coreStackVersion", __func__);
-    return result;
-  }
-
-  len = strlen(*temp);
-  char *core_stack_version = (char *)malloc(len + 1);
-
-  if (core_stack_version == nullptr) {
-    LOG(ERROR) << StringPrintf("%s; coreStackVersion is null", __func__);
-    return result;
-  }
-
-  memcpy(core_stack_version, *temp, (len + 1));
-  dlclose(handle);
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s; Core stack version is %s", __func__, core_stack_version);
-  res_len += len;
-
-  // Get NfcService/JNI version -idx 2 => JNIVersion in this file
-  len = strlen(JNIVersion);
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s; JNI version is %s;", __func__, JNIVersion);
-  res_len += len;
-
-  // Android version - idx 3
-
-  handle = dlopen(lib_path, RTLD_LAZY);
-  if (!handle) {
-    LOG(ERROR) << StringPrintf("%s; failed to load the library", __func__);
-    free(core_stack_version);
-    dlclose(handle);
-    return NULL;
-  }
-  temp = (char **)dlsym(handle, "androidVersion");
-
-  if (temp == nullptr) {
-    LOG(ERROR) << StringPrintf("%s; failed to find androidVersion", __func__);
-    free(core_stack_version);
-    dlclose(handle);
-    return result;
-  }
-
-  len = strlen(*temp);
-  char *android_version = (char *)malloc(len + 1);
-
-  if (android_version == nullptr) {
-    LOG(ERROR) << StringPrintf("%s; android_version is null", __func__);
-    free(core_stack_version);
-    free(android_version);
-    dlclose(handle);
-    return result;
-  }
-
-  memcpy(android_version, *temp, (len + 1));
-  dlclose(handle);
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s; Android version is %s", __func__, android_version);
-  res_len += len;
-
-  // Framework version is handled in framework -idx 4
-
-  // copy results back to java
-  char *sw_version = (char *)malloc(res_len + 3 + 1);  // 3 separators, final \0
-  if (sw_version && core_stack_version && android_version) {
-    strlcat(sw_version, core_stack_version, sizeof(sw_version));
-    strlcat(sw_version, separator, sizeof(sw_version));
-    strlcat(sw_version, JNIVersion, sizeof(sw_version));
-    strlcat(sw_version, separator, sizeof(sw_version));
-    strlcat(sw_version, android_version, sizeof(sw_version));
-
-    result = e->NewByteArray(res_len + 3 + 1);
-    if (result != NULL) {
-      e->SetByteArrayRegion(result, 0, (res_len + 3 + 1), (jbyte *)sw_version);
-    }
-  }
-
-  free(sw_version);
-  free(core_stack_version);
-  free(android_version);
-
-  return result;
-}
-
-/*******************************************************************************
-**
 ** Function:        nativeNfcStExtensions_isUiccConnected
 **
 ** Description:     Check if the UICC is connected.
@@ -1045,7 +926,6 @@ static JNINativeMethod gMethods[] = {
     {"getCRCConfiguration", "()[B",
      (void *)nativeNfcStExtensions_getCRCConfiguration},
     {"getHWVersion", "()[B", (void *)nativeNfcStExtensions_getHWVersion},
-    {"getSWVersion", "()[B", (void *)nativeNfcStExtensions_getSWVersion},
     {"isUiccConnected", "()Z", (void *)nativeNfcStExtensions_isUiccConnected},
     {"iseSEConnected", "()Z", (void *)nativeNfcStExtensions_iseSEConnected},
     {"isSEConnected", "(I)Z", (void *)nativeNfcStExtensions_isSEConnected},

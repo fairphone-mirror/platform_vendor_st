@@ -167,7 +167,7 @@ static std::string nfc_hal_event_name(uint8_t event) {
     case HAL_NFC_ERROR_EVT:
       return "HAL_NFC_ERROR_EVT";
 #ifndef VENDOR_BUILD_FOR_FACTORY
-    case (uint32_t)NfcEvent::HCI_NETWORK_RESET:
+    case HAL_HCI_NETWORK_RESET:
       return "HCI_NETWORK_RESET";
 #endif
     default:
@@ -565,7 +565,7 @@ void nfc_main_handle_hal_evt(tNFC_HAL_EVT_MSG* p_msg) {
           break;
 
 #ifndef VENDOR_BUILD_FOR_FACTORY
-        case (uint32_t)NfcEvent::HCI_NETWORK_RESET:
+        case HAL_HCI_NETWORK_RESET:
 #ifndef ST21NFC
           delete_stack_non_volatile_store(true);
 #endif
@@ -677,7 +677,7 @@ static void nfc_main_hal_cback(uint8_t event, tHAL_NFC_STATUS status) {
     case HAL_NFC_RELEASE_CONTROL_EVT:
     case HAL_NFC_ERROR_EVT:
 #ifndef VENDOR_BUILD_FOR_FACTORY
-    case (uint32_t)NfcEvent::HCI_NETWORK_RESET:
+    case HAL_HCI_NETWORK_RESET:
 #endif
       nfc_main_post_hal_evt(event, status);
       break;
@@ -886,6 +886,8 @@ void NFC_Init(tHAL_NFC_ENTRY* p_hal_entry_tbl) {
   nfc_cb.nci_ctrl_size = NCI_CTRL_INIT_SIZE;
   nfc_cb.reassembly = true;
   nfc_cb.nci_version = NCI_VERSION_UNKNOWN;
+  GKI_init_timer_list(&nfc_cb.timer_queue);
+  GKI_init_timer_list(&nfc_cb.quick_timer_queue);
   rw_init();
   ce_init();
   llcp_init();

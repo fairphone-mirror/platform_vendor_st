@@ -429,6 +429,12 @@ public class StNativeNfcManager implements StDeviceHost {
         doSetNfceePowerAndLinkCtrl(enable);
     }
 
+    @Override
+    public native byte[] getRoutingTable();
+
+    @Override
+    public native int getMaxRoutingTableSize();
+
     /** Notifies Ndef Message (TODO: rename into notifyTargetDiscovered) */
     private void notifyNdefMessageListeners(StNativeNfcTag tag) {
         mListener.onRemoteEndpointDiscovered(tag);

@@ -15,12 +15,13 @@
  */
 package com.android.nfc.cardemulation;
 
-import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.nfc.cardemulation.NfcFServiceInfo;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemProperties;
+import android.os.UserHandle;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
 import com.android.nfc.ForegroundUtils;
@@ -29,7 +30,7 @@ import java.io.PrintWriter;
 
 public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Callback {
     static final String TAG = "EnabledNfcFCardEmulationServices";
-    static final boolean DBG = false;
+    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
 
     final Context mContext;
     final RegisteredNfcFServicesCache mNfcFServiceCache;
@@ -48,7 +49,8 @@ public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Call
     boolean mActivated = false;
 
     public interface Callback {
-        void onEnabledForegroundNfcFServiceChanged(ComponentName service);
+        /** Notify when enabled foreground NfcF service is changed. */
+        void onEnabledForegroundNfcFServiceChanged(int userId, ComponentName service);
     }
 
     public EnabledNfcFServices(
@@ -87,7 +89,8 @@ public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Call
         }
         // Notify if anything changed
         if (changed) {
-            mCallback.onEnabledForegroundNfcFServiceChanged(foregroundRequested);
+            int userId = UserHandle.getUserHandleForUid(mForegroundUid).getIdentifier();
+            mCallback.onEnabledForegroundNfcFServiceChanged(userId, foregroundRequested);
         }
     }
 
@@ -112,8 +115,8 @@ public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Call
         if (DBG) Log.d(TAG, "registerEnabledForegroundService");
         boolean success = false;
         synchronized (mLock) {
-            NfcFServiceInfo serviceInfo =
-                    mNfcFServiceCache.getService(ActivityManager.getCurrentUser(), service);
+            int userId = UserHandle.getUserHandleForUid(callingUid).getIdentifier();
+            NfcFServiceInfo serviceInfo = mNfcFServiceCache.getService(userId, service);
             if (serviceInfo == null) {
                 return false;
             } else {
@@ -123,7 +126,7 @@ public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Call
                     return false;
                 }
             }
-            if (service.equals(mForegroundRequested)) {
+            if (service.equals(mForegroundRequested) && mForegroundUid == callingUid) {
                 Log.e(TAG, "The servcie is already requested to the foreground service.");
                 return true;
             }
@@ -227,14 +230,18 @@ public class EnabledNfcFServices implements com.android.nfc.ForegroundUtils.Call
      * field, mark it as reserved.
      */
     void dumpDebug(ProtoOutputStream proto) {
-        if (mForegroundComponent != null) {
-            mForegroundComponent.dumpDebug(proto, EnabledNfcFServicesProto.FOREGROUND_COMPONENT);
+        synchronized (mLock) {
+            if (mForegroundComponent != null) {
+                mForegroundComponent.dumpDebug(
+                        proto, EnabledNfcFServicesProto.FOREGROUND_COMPONENT);
+            }
+            if (mForegroundRequested != null) {
+                mForegroundRequested.dumpDebug(
+                        proto, EnabledNfcFServicesProto.FOREGROUND_REQUESTED);
+            }
+            proto.write(EnabledNfcFServicesProto.ACTIVATED, mActivated);
+            proto.write(EnabledNfcFServicesProto.COMPUTE_FG_REQUESTED, mComputeFgRequested);
+            proto.write(EnabledNfcFServicesProto.FOREGROUND_UID, mForegroundUid);
         }
-        if (mForegroundRequested != null) {
-            mForegroundRequested.dumpDebug(proto, EnabledNfcFServicesProto.FOREGROUND_REQUESTED);
-        }
-        proto.write(EnabledNfcFServicesProto.ACTIVATED, mActivated);
-        proto.write(EnabledNfcFServicesProto.COMPUTE_FG_REQUESTED, mComputeFgRequested);
-        proto.write(EnabledNfcFServicesProto.FOREGROUND_UID, mForegroundUid);
     }
 }

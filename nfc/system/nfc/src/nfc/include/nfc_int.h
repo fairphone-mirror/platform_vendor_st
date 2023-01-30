@@ -206,8 +206,6 @@ typedef struct {
   uint8_t last_hdr[NFC_SAVED_HDR_SIZE]; /* part of last NCI command header */
   uint8_t last_cmd[NFC_SAVED_CMD_SIZE]; /* part of last NCI command payload */
 #ifdef ST21NFC
-  uint8_t
-      last_nfcee_cmd[NFC_SAVED_CMD_SIZE]; /* part of last NCI command payload */
   NFC_HDR*
       p_msg_saved; /* holding last NCI command until receiving the response */
 
@@ -217,6 +215,8 @@ typedef struct {
   hci_data_wait_credit_timer; /* Timer for waiting for HIC data credits */
   void* p_restart_cback;      /* the callback function to request NFC restart */
 #endif
+  uint8_t
+      last_nfcee_cmd[NFC_SAVED_CMD_SIZE]; /* part of last NCI command payload */
   void* p_vsc_cback;       /* the callback function for last VSC command */
   BUFFER_Q nci_cmd_xmit_q; /* NCI command queue */
   TIMER_LIST_ENT

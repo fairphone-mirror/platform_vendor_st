@@ -2296,14 +2296,10 @@ void rw_i93_sm_read_ndef(NFC_HDR* p_resp) {
 
     if (p_resp->len > 0) {
       (*(rw_cb.p_cback))(RW_I93_NDEF_READ_EVT, &rw_data);
-    }
-
-#ifdef ST21NFC
-    if (p_resp->len == 0) {
-      // free buffer, not done in this case
+    } else {
+      // free buffer, if len == 0
       GKI_freebuf(p_resp);
     }
-#endif
 
     /* this will make read data from next block */
     p_i93->rw_offset += length;

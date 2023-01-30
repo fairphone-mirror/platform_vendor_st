@@ -18,6 +18,7 @@ package com.android.nfc.snep;
 
 import android.nfc.NdefMessage;
 import android.nfc.NfcAdapter;
+import android.os.SystemProperties;
 import android.util.Log;
 import com.android.nfc.DeviceHost.LlcpServerSocket;
 import com.android.nfc.DeviceHost.LlcpSocket;
@@ -31,7 +32,8 @@ import java.io.IOException;
  */
 public final class SnepServer {
     private static final String TAG = "SnepServer";
-    private static final boolean DBG = false;
+    private static final boolean DBG =
+            SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
     private static final int DEFAULT_MIU = 248;
     private static final int DEFAULT_RW_SIZE = 1;
 

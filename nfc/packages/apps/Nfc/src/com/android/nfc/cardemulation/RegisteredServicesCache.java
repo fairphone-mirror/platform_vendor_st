@@ -48,12 +48,15 @@ import android.net.Uri;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.HostApduService;
 import android.nfc.cardemulation.OffHostApduService;
+import android.os.SystemProperties;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
 import android.util.Xml;
 import android.util.proto.ProtoOutputStream;
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.FastXmlSerializer;
 import com.android.nfc.NfcService;
 import com.google.android.collect.Maps;
@@ -87,9 +90,7 @@ public class RegisteredServicesCache {
     static final String XML_INDENT_OUTPUT_FEATURE =
             "http://xmlpull.org/v1/doc/features.html#indent-output";
     static final String TAG = "HCENfc_RegisteredServicesCache";
-    static final boolean DBG = true;
-    static final boolean DBG2 =
-            DBG && android.os.SystemProperties.get("persist.st_nfc_debug").equals("1");
+    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
     static final String SERVICE_STATE_FILE_VERSION = "1.0";
 
     final Context mContext;
@@ -97,6 +98,10 @@ public class RegisteredServicesCache {
 
     final Object mLock = new Object();
     // All variables below synchronized on mLock
+
+    // mUserHandles holds the UserHandles of all the profiles that belong to current user
+    @GuardedBy("mLock")
+    List<UserHandle> mUserHandles;
 
     // mUserServices holds the card emulation services that are running for each user
     final SparseArray<UserServices> mUserServices = new SparseArray<UserServices>();
@@ -145,11 +150,21 @@ public class RegisteredServicesCache {
         return services;
     }
 
+    private int getProfileParentId(int userId) {
+        UserManager um =
+                mContext.createContextAsUser(UserHandle.of(userId), /*flags=*/ 0)
+                        .getSystemService(UserManager.class);
+        UserHandle uh = um.getProfileParent(UserHandle.of(userId));
+        return uh == null ? userId : uh.getIdentifier();
+    }
+
     public RegisteredServicesCache(Context context, Callback callback) {
         if (DBG) Log.d(TAG, "constructor");
 
         mContext = context;
         mCallback = callback;
+
+        refreshUserProfilesLocked();
 
         final BroadcastReceiver receiver =
                 new BroadcastReceiver() {
@@ -175,7 +190,7 @@ public class RegisteredServicesCache {
                                                             action));
                             if (!replaced) {
                                 int currentUser = ActivityManager.getCurrentUser();
-                                if (currentUser == UserHandle.getUserId(uid)) {
+                                if (currentUser == getProfileParentId(UserHandle.getUserId(uid))) {
                                     invalidateCache(UserHandle.getUserId(uid));
                                 } else {
                                     // Cache will automatically be updated on user switch
@@ -217,13 +232,43 @@ public class RegisteredServicesCache {
 
         synchronized (mLock) {
             readDynamicSettingsLocked();
+            for (UserHandle uh : mUserHandles) {
+                invalidateCache(uh.getIdentifier());
+            }
         }
-        invalidateCache(ActivityManager.getCurrentUser());
+    }
+
+    public void onUserSwitched() {
+        synchronized (mLock) {
+            refreshUserProfilesLocked();
+        }
+    }
+
+    public void onManagedProfileChanged() {
+        synchronized (mLock) {
+            refreshUserProfilesLocked();
+        }
+    }
+
+    private void refreshUserProfilesLocked() {
+        UserManager um =
+                mContext.createContextAsUser(
+                                UserHandle.of(ActivityManager.getCurrentUser()), /*flags=*/ 0)
+                        .getSystemService(UserManager.class);
+        mUserHandles = um.getEnabledProfiles();
+        List<UserHandle> removeUserHandles = new ArrayList<UserHandle>();
+
+        for (UserHandle uh : mUserHandles) {
+            if (um.isQuietModeEnabled(uh)) {
+                removeUserHandles.add(uh);
+            }
+        }
+        mUserHandles.removeAll(removeUserHandles);
     }
 
     void dump(ArrayList<StApduServiceInfo> services) {
         for (StApduServiceInfo service : services) {
-            if (DBG2) Log.d(TAG, service.toString());
+            if (DBG) Log.d(TAG, service.toString());
         }
     }
 
@@ -393,7 +438,7 @@ public class RegisteredServicesCache {
             /* Fill services entry */
             /** *************************** */
             for (StApduServiceInfo service : validServices) {
-                if (DBG2)
+                if (DBG)
                     Log.d(
                             TAG,
                             "invalidateCache() - Adding service: "
@@ -1112,13 +1157,22 @@ public class RegisteredServicesCache {
     }
 
     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
-        pw.println("HCENfc_RegsiteredServicesCache - Registered HCE services for current user: ");
-        UserServices userServices = findOrCreateUserLocked(ActivityManager.getCurrentUser());
-        for (StApduServiceInfo service : userServices.services.values()) {
-            service.dump(fd, pw, args);
-            pw.println("");
+        pw.println("HCENfc_RegisteredServicesCache - Registered HCE services for current user: ");
+
+        synchronized (mLock) {
+            for (UserHandle uh : mUserHandles) {
+                UserManager um =
+                        mContext.createContextAsUser(uh, /*flags=*/ 0)
+                                .getSystemService(UserManager.class);
+                pw.println("User " + um.getUserName() + " : ");
+                UserServices userServices = findOrCreateUserLocked(uh.getIdentifier());
+                for (StApduServiceInfo service : userServices.services.values()) {
+                    service.dump(fd, pw, args);
+                    pw.println("");
+                }
+                pw.println("");
+            }
         }
-        pw.println("");
     }
 
     public void updateStatusOfServices(boolean commitStatus) {

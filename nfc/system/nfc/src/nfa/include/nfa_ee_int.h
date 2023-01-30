@@ -230,22 +230,16 @@ typedef struct {
   uint8_t ee_power_supply_status;         /* power supply of NFCEE*/
   tNFA_EE_ECB_FLAGS ecb_flags;            /* the flags of this control block */
   tNFA_EE_INTERFACE use_interface; /* NFCEE interface used for the connection */
+  tNFA_NFC_PROTOCOL la_protocol;   /* Listen A protocol    */
+  tNFA_NFC_PROTOCOL lb_protocol;   /* Listen B protocol    */
+  tNFA_NFC_PROTOCOL lf_protocol;   /* Listen F protocol    */
+  tNFA_NFC_PROTOCOL lbp_protocol;  /* Listen B' protocol   */
+  uint8_t size_mask_proto;         /* the size for protocol routing */
+  uint8_t size_mask_tech;          /* the size for technology routing */
+  uint16_t size_aid;               /* the size for aid routing */
 #ifdef ST21NFC
-  tNFA_PROTOCOL_MASK la_protocol;  /* Listen A protocol    */
-  tNFA_PROTOCOL_MASK lb_protocol;  /* Listen B protocol    */
-  tNFA_PROTOCOL_MASK lf_protocol;  /* Listen F protocol    */
-  tNFA_PROTOCOL_MASK lbp_protocol; /* Listen B' protocol   */
-
   uint8_t size_dh_added_mask_proto; /* the size for protocol routing */
-#else
-  tNFA_NFC_PROTOCOL la_protocol;  /* Listen A protocol    */
-  tNFA_NFC_PROTOCOL lb_protocol;  /* Listen B protocol    */
-  tNFA_NFC_PROTOCOL lf_protocol;  /* Listen F protocol    */
-  tNFA_NFC_PROTOCOL lbp_protocol; /* Listen B' protocol   */
 #endif
-  uint8_t size_mask_proto; /* the size for protocol routing */
-  uint8_t size_mask_tech;  /* the size for technology routing */
-  uint16_t size_aid;       /* the size for aid routing */
   /*System Code Based Routing Variables*/
   uint8_t sys_code_cfg[NFA_EE_MAX_SYSTEM_CODE_ENTRIES * NFA_EE_SYSTEM_CODE_LEN];
   uint8_t sys_code_pwr_cfg[NFA_EE_MAX_SYSTEM_CODE_ENTRIES];

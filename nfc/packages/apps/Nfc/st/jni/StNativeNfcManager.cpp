@@ -270,14 +270,9 @@ void initializeGlobalDebugEnabledFlag() {
   nfc_debug_enabled =
       (NfcConfig::getUnsigned(NAME_NFC_DEBUG_ENABLED, 1) != 0) ? true : false;
 
-  char valueStr[PROPERTY_VALUE_MAX] = {0};
-  int len = property_get("nfc.debug_enabled", valueStr, "");
-  if (len > 0) {
-    unsigned debug_enabled = 1;
-    // let Android property override .conf variable
-    sscanf(valueStr, "%u", &debug_enabled);
-    nfc_debug_enabled = (debug_enabled == 0) ? false : true;
-  }
+  bool debug_enabled = property_get_bool("persist.nfc.debug_enabled", false);
+
+  nfc_debug_enabled = (nfc_debug_enabled || debug_enabled);
 
   LOG(INFO) << StringPrintf("%s; level=%u", __func__, nfc_debug_enabled);
 }
@@ -2252,7 +2247,8 @@ void stNfcManager_disableDiscovery(JNIEnv* e, jobject o) {
     PowerSwitch::getInstance().setLevel(PowerSwitch::LOW_POWER);
 TheEnd:
   gIsReconfiguringDiscovery.end();
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; exit: Status = 0x%X", __func__, status);
 }
 
 /*******************************************************************************
@@ -2412,10 +2408,12 @@ static jboolean stNfcManager_doDeinitialize(JNIEnv*, jobject) {
   sAbortConnlessWait = true;
   nativeLlcpConnectionlessSocket_abortWait();
   sIsNfaEnabled = false;
+  sRoutingInitialized = false;
   sDiscoveryEnabled = false;
   sPollingEnabled = false;
   sIsDisabling = false;
   sP2pEnabled = false;
+  sReaderModeEnabled = false;
   gActivated = false;
   sRfEnabled = false;
   sLfT3tMax = 0;
@@ -3413,28 +3411,29 @@ static void stNfcManager_doStartStopPolling(JNIEnv* e, jobject o,
 }
 
 /*******************************************************************************
- **
- ** Function:        stNfcManager_doSetNfcSecure
- ** Description:     Get the maximum supported size for AID routing table.
- **
- **                  e: JVM environment.
- **                  o: Java object.
- **
- *******************************************************************************/
+**
+** Function:        stNfcManager_doSetNfcSecure
+**
+** Description:     Set NfcSecure enable/disable.
+**                  e: JVM environment.
+**                  o: Java object.
+**                  enable: Sets true/false to enable/disable NfcSecure
+**                  It only updates the routing table cache without commit to
+**                  NFCC.
+**
+** Returns:         True always
+**
+*******************************************************************************/
 static jboolean stNfcManager_doSetNfcSecure(JNIEnv* e, jobject o,
                                             jboolean enable) {
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; enable = %d", __func__, enable);
   StRoutingManager& routingManager = StRoutingManager::getInstance();
   routingManager.setNfcSecure(enable);
-  bool rfEnabled = sRfEnabled;
   if (sRoutingInitialized) {
     routingManager.disableRoutingToHost();
-    if (rfEnabled) startRfDiscovery(false);
     routingManager.updateRoutingTable();
     routingManager.enableRoutingToHost();
-    routingManager.commitRouting();
-    if (rfEnabled) startRfDiscovery(true);
   }
   return true;
 }

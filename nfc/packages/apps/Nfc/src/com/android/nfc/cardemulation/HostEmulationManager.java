@@ -35,7 +35,6 @@
  */
 package com.android.nfc.cardemulation;
 
-import android.app.ActivityManager;
 import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -51,6 +50,7 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.PowerManager;
 import android.os.RemoteException;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
@@ -64,7 +64,7 @@ import java.util.ArrayList;
 
 public class HostEmulationManager {
     static final String TAG = "HCENfc_HostEmulationManager";
-    static final boolean DBG = true;
+    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
 
     static final int STATE_IDLE = 0;
     static final int STATE_W4_SELECT = 1;
@@ -100,6 +100,7 @@ public class HostEmulationManager {
     Messenger mService;
     boolean mServiceBound = false;
     ComponentName mServiceName = null;
+    int mServiceUserId; // The UserId of the non-payment service
 
     // Variables below are for a payment service,
     // which is typically bound persistently to improve on
@@ -107,6 +108,7 @@ public class HostEmulationManager {
     Messenger mPaymentService;
     boolean mPaymentServiceBound = false;
     ComponentName mPaymentServiceName = null;
+    int mPaymentServiceUserId; // The userId of the payment service
     ComponentName mLastBoundPaymentServiceName;
 
     // mActiveService denotes the service interface
@@ -115,6 +117,7 @@ public class HostEmulationManager {
     // On deactivation, mActiveService stops being valid.
     Messenger mActiveService;
     ComponentName mActiveServiceName;
+    int mActiveServiceUserId; // The UserId of the current active one
 
     String mLastSelectedAid;
     int mState;
@@ -131,7 +134,8 @@ public class HostEmulationManager {
         mPowerManager = context.getSystemService(PowerManager.class);
     }
 
-    public void onPreferredPaymentServiceChanged(final ComponentName service) {
+    /** Preferred payment service changed */
+    public void onPreferredPaymentServiceChanged(int userId, final ComponentName service) {
         new Handler(Looper.getMainLooper())
                 .post(
                         () -> {
@@ -145,8 +149,7 @@ public class HostEmulationManager {
 
                             synchronized (mLock) {
                                 if (service != null) {
-                                    bindPaymentServiceLocked(
-                                            ActivityManager.getCurrentUser(), service);
+                                    bindPaymentServiceLocked(userId, service);
                                 } else {
                                     unbindPaymentServiceLocked();
                                 }
@@ -154,18 +157,17 @@ public class HostEmulationManager {
                         });
     }
 
-    public void onPreferredForegroundServiceChanged(ComponentName service) {
-        if (service != null) {
-            if (DBG)
-                Log.d(
-                        TAG,
-                        "onPreferredForegroundServiceChanged() - service: "
-                                + service.flattenToString());
-        }
+    /** Preferred foreground service changed */
+    public void onPreferredForegroundServiceChanged(int userId, ComponentName service) {
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "onPreferredForegroundServiceChanged() - service: "
+                            + service.flattenToString());
 
         synchronized (mLock) {
             if (service != null) {
-                bindServiceIfNeededLocked(service);
+                bindServiceIfNeededLocked(userId, service);
             } else {
                 unbindServiceIfNeededLocked();
             }
@@ -191,6 +193,7 @@ public class HostEmulationManager {
         Log.d(TAG, "onHostEmulationData()");
         String selectAid = findSelectAid(data);
         ComponentName resolvedService = null;
+        StApduServiceInfo resolvedServiceInfo = null;
         AidResolveInfo resolveInfo = null;
         synchronized (mLock) {
             if (mState == STATE_IDLE) {
@@ -216,17 +219,17 @@ public class HostEmulationManager {
                     // Resolve to default
                     // Check if resolvedService requires unlock
                     StApduServiceInfo defaultServiceInfo = resolveInfo.defaultService;
-                    if (defaultServiceInfo.requiresUnlock()
-                            && mKeyguard.isKeyguardLocked()
-                            && mKeyguard.isKeyguardSecure()) {
-                        // Just ignore all future APDUs until next tap
-                        mState = STATE_W4_DEACTIVATE;
+                    if (defaultServiceInfo.requiresUnlock() && mKeyguard.isKeyguardLocked()) {
+                        NfcService.getInstance().sendRequireUnlockIntent();
+                        NfcService.getInstance().sendData(AID_NOT_FOUND);
+                        if (DBG) Log.d(TAG, "onHostEmulationData() - !show toast");
                         launchTapAgain(resolveInfo.defaultService, resolveInfo.category);
                         return;
                     }
                     if (defaultServiceInfo.requiresScreenOn() && !mPowerManager.isScreenOn()) {
-                        // Just ignore all future APDUs
-                        mState = STATE_W4_DEACTIVATE;
+                        NfcService.getInstance().sendRequireUnlockIntent();
+                        NfcService.getInstance().sendData(AID_NOT_FOUND);
+                        if (DBG) Log.d(TAG, "requiresScreenOn()!");
                         return;
                     }
                     // In no circumstance should this be an OffHostService -
@@ -240,10 +243,12 @@ public class HostEmulationManager {
                         return;
                     }
                     resolvedService = defaultServiceInfo.getComponent();
+                    resolvedServiceInfo = defaultServiceInfo;
                 } else if (mActiveServiceName != null) {
                     for (StApduServiceInfo serviceInfo : resolveInfo.services) {
                         if (mActiveServiceName.equals(serviceInfo.getComponent())) {
                             resolvedService = mActiveServiceName;
+                            resolvedServiceInfo = serviceInfo;
                             break;
                         }
                     }
@@ -263,7 +268,10 @@ public class HostEmulationManager {
             switch (mState) {
                 case STATE_W4_SELECT:
                     if (selectAid != null) {
-                        Messenger existingService = bindServiceIfNeededLocked(resolvedService);
+                        UserHandle user =
+                                UserHandle.getUserHandleForUid(resolvedServiceInfo.getUid());
+                        Messenger existingService =
+                                bindServiceIfNeededLocked(user.getIdentifier(), resolvedService);
                         if (existingService != null) {
                             Log.d(TAG, "onHostEmulationData() - Binding to existing service");
                             mState = STATE_XFER;
@@ -275,17 +283,17 @@ public class HostEmulationManager {
                             mSelectApdu = data;
                             mState = STATE_W4_SERVICE;
                         }
-                        if (CardEmulation.CATEGORY_PAYMENT.equals(resolveInfo.category))
+                        if (CardEmulation.CATEGORY_PAYMENT.equals(resolveInfo.category)) {
                             NfcStatsLog.write(
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED,
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED__CATEGORY__HCE_PAYMENT,
                                     "HCE");
-                        else
+                        } else {
                             NfcStatsLog.write(
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED,
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED__CATEGORY__HCE_OTHER,
                                     "HCE");
-
+                        }
                     } else {
                         Log.d(
                                 TAG,
@@ -298,7 +306,10 @@ public class HostEmulationManager {
                     break;
                 case STATE_XFER:
                     if (selectAid != null) {
-                        Messenger existingService = bindServiceIfNeededLocked(resolvedService);
+                        UserHandle user =
+                                UserHandle.getUserHandleForUid(resolvedServiceInfo.getUid());
+                        Messenger existingService =
+                                bindServiceIfNeededLocked(user.getIdentifier(), resolvedService);
                         if (existingService != null) {
                             sendDataToServiceLocked(existingService, data);
                             mState = STATE_XFER;
@@ -332,6 +343,7 @@ public class HostEmulationManager {
             sendDeactivateToActiveServiceLocked(HostApduService.DEACTIVATION_LINK_LOSS);
             mActiveService = null;
             mActiveServiceName = null;
+            mActiveServiceUserId = -1;
             unbindServiceIfNeededLocked();
             mState = STATE_IDLE;
         }
@@ -347,6 +359,7 @@ public class HostEmulationManager {
             }
             mActiveService = null;
             mActiveServiceName = null;
+            mActiveServiceUserId = -1;
             unbindServiceIfNeededLocked();
             mState = STATE_W4_SELECT;
 
@@ -357,17 +370,26 @@ public class HostEmulationManager {
         }
     }
 
-    Messenger bindServiceIfNeededLocked(ComponentName service) {
-        if (DBG) Log.d(TAG, "bindServiceIfNeededLocked()()");
+    Messenger bindServiceIfNeededLocked(int userId, ComponentName service) {
+        if (DBG) Log.d(TAG, "bindServiceIfNeededLocked()");
 
-        if (mPaymentServiceName != null && mPaymentServiceName.equals(service)) {
+        if (mPaymentServiceName != null
+                && mPaymentServiceName.equals(service)
+                && mPaymentServiceUserId == userId) {
             Log.d(TAG, "bindServiceIfNeededLocked() - Service already bound as payment service.");
             return mPaymentService;
-        } else if (mServiceName != null && mServiceName.equals(service)) {
+        } else if (mServiceName != null
+                && mServiceName.equals(service)
+                && mServiceUserId == userId) {
             Log.d(TAG, "bindServiceIfNeededLocked() - Service already bound as regular service.");
             return mService;
         } else {
-            Log.d(TAG, "bindServiceIfNeededLocked() - Binding to service " + service);
+            Log.d(
+                    TAG,
+                    "bindServiceIfNeededLocked() - Binding to service "
+                            + service
+                            + " for userid:"
+                            + userId);
             unbindServiceIfNeededLocked();
             Intent aidIntent = new Intent(HostApduService.SERVICE_INTERFACE);
             aidIntent.setComponent(service);
@@ -378,9 +400,11 @@ public class HostEmulationManager {
                                 mConnection,
                                 Context.BIND_AUTO_CREATE
                                         | Context.BIND_ALLOW_BACKGROUND_ACTIVITY_STARTS,
-                                UserHandle.CURRENT);
+                                UserHandle.of(userId));
                 if (!mServiceBound) {
                     Log.e(TAG, "bindServiceIfNeededLocked() - Could not bind service.");
+                } else {
+                    mServiceUserId = userId;
                 }
             } catch (SecurityException e) {
                 Log.e(
@@ -399,8 +423,10 @@ public class HostEmulationManager {
             mActiveService = service;
             if (service.equals(mPaymentService)) {
                 mActiveServiceName = mPaymentServiceName;
+                mActiveServiceUserId = mPaymentServiceUserId;
             } else {
                 mActiveServiceName = mServiceName;
+                mActiveServiceUserId = mServiceUserId;
             }
         }
         Message msg = Message.obtain(null, HostApduService.MSG_COMMAND_APDU);
@@ -436,6 +462,7 @@ public class HostEmulationManager {
             mPaymentServiceBound = false;
             mPaymentService = null;
             mPaymentServiceName = null;
+            mPaymentServiceUserId = -1;
         }
     }
 
@@ -444,18 +471,19 @@ public class HostEmulationManager {
 
         unbindPaymentServiceLocked();
 
+        Log.d(TAG, "Binding to payment service " + service + " for userid:" + userId);
         Intent intent = new Intent(HostApduService.SERVICE_INTERFACE);
         intent.setComponent(service);
-        mLastBoundPaymentServiceName = service;
         try {
-            mPaymentServiceBound =
-                    mContext.bindServiceAsUser(
-                            intent,
-                            mPaymentConnection,
-                            Context.BIND_AUTO_CREATE
-                                    | Context.BIND_ALLOW_BACKGROUND_ACTIVITY_STARTS,
-                            new UserHandle(userId));
-            if (!mPaymentServiceBound) {
+            if (mContext.bindServiceAsUser(
+                    intent,
+                    mPaymentConnection,
+                    Context.BIND_AUTO_CREATE | Context.BIND_ALLOW_BACKGROUND_ACTIVITY_STARTS,
+                    UserHandle.of(userId))) {
+                mPaymentServiceBound = true;
+                mPaymentServiceUserId = userId;
+                mLastBoundPaymentServiceName = service;
+            } else {
                 Log.e(
                         TAG,
                         "bindPaymentServiceLocked() - Could not bind (persistent) payment service.");
@@ -474,6 +502,7 @@ public class HostEmulationManager {
             mServiceBound = false;
             mService = null;
             mServiceName = null;
+            mServiceUserId = -1;
         }
     }
 
@@ -490,7 +519,8 @@ public class HostEmulationManager {
         dialogIntent.putExtra(TapAgainDialog.EXTRA_CATEGORY, category);
         dialogIntent.putExtra(TapAgainDialog.EXTRA_APDU_SERVICE, service);
         dialogIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        mContext.startActivityAsUser(dialogIntent, UserHandle.CURRENT);
+        mContext.startActivityAsUser(
+                dialogIntent, UserHandle.getUserHandleForUid(service.getUid()));
     }
 
     void launchResolver(
@@ -564,6 +594,7 @@ public class HostEmulationManager {
                         mPaymentService = null;
                         mPaymentServiceBound = false;
                         mPaymentServiceName = null;
+                        mPaymentServiceUserId = -1;
                     }
                 }
             };
@@ -613,6 +644,7 @@ public class HostEmulationManager {
                         mService = null;
                         mServiceName = null;
                         mServiceBound = false;
+                        mServiceUserId = -1;
                     }
                 }
             };

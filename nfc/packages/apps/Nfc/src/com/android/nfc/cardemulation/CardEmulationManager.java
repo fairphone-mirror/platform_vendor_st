@@ -48,6 +48,7 @@ import android.os.Binder;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
@@ -79,9 +80,7 @@ public class CardEmulationManager
                 PreferredServices.Callback,
                 EnabledNfcFServices.Callback {
     static final String TAG = "HCENfc_CardEmulationManager";
-    static final boolean DBG = true;
-    static final boolean DBG2 =
-            DBG && android.os.SystemProperties.get("persist.st_nfc_debug").equals("1");
+    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
 
     static final int NFC_HCE_APDU = 0x01;
     static final int NFC_HCE_NFCF = 0x04;
@@ -187,14 +186,20 @@ public class CardEmulationManager
     public void onUserSwitched(int userId) {
         if (DBG) Log.d(TAG, "onUserSwitched()");
         // for HCE
-        mServiceCache.invalidateCache(userId);
+        mServiceCache.onUserSwitched();
         mPreferredServices.onUserSwitched(userId);
         // for HCE-F
         mHostNfcFEmulationManager.onUserSwitched();
         mT3tIdentifiersCache.onUserSwitched();
         mEnabledNfcFServices.onUserSwitched(userId);
         mNfcFServicesCache.onUserSwitched();
-        mNfcFServicesCache.invalidateCache(userId);
+    }
+
+    public void onManagedProfileChanged() {
+        // for HCE
+        mServiceCache.onManagedProfileChanged();
+        // for HCE-F
+        mNfcFServicesCache.onManagedProfileChanged();
     }
 
     public void onNfcEnabled() {
@@ -299,11 +304,17 @@ public class CardEmulationManager
     void verifyDefaults(int userId, List<StApduServiceInfo> services) {
         ComponentName defaultPaymentService =
                 getDefaultServiceForCategory(userId, CardEmulation.CATEGORY_PAYMENT, true);
-        if (DBG) Log.d(TAG, "verifyDefaults() - Current default: " + defaultPaymentService);
+        if (DBG)
+            Log.d(
+                    TAG,
+                    "verifyDefaults() - Current default: "
+                            + defaultPaymentService
+                            + " for user:"
+                            + userId);
+
         if (defaultPaymentService == null) {
             // A payment service may have been removed, set default payment selection to "not set".
-            // No payment services left, leave default at null
-            if (DBG) Log.d(TAG, "verifyDefaults() - No default set, last payment service removed.");
+            if (DBG) Log.d(TAG, "No default set, last payment service removed.");
             setDefaultServiceForCategoryChecked(userId, null, CardEmulation.CATEGORY_PAYMENT);
         }
     }
@@ -447,7 +458,7 @@ public class CardEmulationManager
         @Override
         public boolean isDefaultServiceForAid(int userId, ComponentName service, String aid)
                 throws RemoteException {
-            if (DBG2)
+            if (DBG)
                 Log.d(
                         TAG,
                         "CardEmulationInterface - isDefaultServiceForAid() - service: "
@@ -491,18 +502,19 @@ public class CardEmulationManager
                         "CardEmulationInterface - setDefaultForNextTap() - service: "
                                 + service.flattenToString());
 
-            NfcPermissions.validateUserId(userId);
+            NfcPermissions.validateProfileId(mContext, userId);
             NfcPermissions.enforceAdminPermissions(mContext);
             if (service != null && !isServiceRegistered(userId, service)) {
                 return false;
             }
-            return mPreferredServices.setDefaultForNextTap(service);
+            return mPreferredServices.setDefaultForNextTap(userId, service);
         }
 
         @Override
         public boolean registerAidGroupForService(
                 int userId, ComponentName service, AidGroup aidGroup) throws RemoteException {
-            if (DBG2)
+
+            if (DBG)
                 Log.d(
                         TAG,
                         "CardEmulationInterface - registerAidGroupForService() - service: "
@@ -572,7 +584,8 @@ public class CardEmulationManager
         @Override
         public AidGroup getAidGroupForService(int userId, ComponentName service, String category)
                 throws RemoteException {
-            if (DBG2)
+
+            if (DBG)
                 Log.d(
                         TAG,
                         "CardEmulationInterface - getAidGroupForService() - service: "
@@ -621,7 +634,7 @@ public class CardEmulationManager
                 throws RemoteException {
             if (DBG) Log.d(TAG, "CardEmulationInterface - getServices()");
 
-            NfcPermissions.validateUserId(userId);
+            NfcPermissions.validateProfileId(mContext, userId);
             NfcPermissions.enforceAdminPermissions(mContext);
             List<StApduServiceInfo> stApduServices =
                     mServiceCache.getStServicesForCategory(userId, category);
@@ -778,7 +791,7 @@ public class CardEmulationManager
 
         @Override
         public List<NfcFServiceInfo> getNfcFServices(int userId) throws RemoteException {
-            NfcPermissions.validateUserId(userId);
+            NfcPermissions.validateProfileId(mContext, userId);
             NfcPermissions.enforceUserPermissions(mContext);
             return mNfcFServicesCache.getServices(userId);
         }
@@ -791,23 +804,22 @@ public class CardEmulationManager
     }
 
     @Override
-    public void onPreferredPaymentServiceChanged(ComponentName service) {
-
+    public void onPreferredPaymentServiceChanged(int userId, ComponentName service) {
         if (DBG) Log.d(TAG, "onPreferredPaymentServiceChanged()");
 
-        mAidCache.onPreferredPaymentServiceChanged(service);
-        mHostEmulationManager.onPreferredPaymentServiceChanged(service);
+        mAidCache.onPreferredPaymentServiceChanged(userId, service);
+
+        mHostEmulationManager.onPreferredPaymentServiceChanged(userId, service);
 
         NfcService.getInstance().onPreferredPaymentChanged(NfcAdapter.PREFERRED_PAYMENT_CHANGED);
     }
 
     @Override
-    public void onPreferredForegroundServiceChanged(ComponentName service) {
-
+    public void onPreferredForegroundServiceChanged(int userId, ComponentName service) {
         if (DBG) Log.d(TAG, "onPreferredForegroundServiceChanged()");
 
-        mAidCache.onPreferredForegroundServiceChanged(service);
-        mHostEmulationManager.onPreferredForegroundServiceChanged(service);
+        mAidCache.onPreferredForegroundServiceChanged(userId, service);
+        mHostEmulationManager.onPreferredForegroundServiceChanged(userId, service);
 
         NfcService.getInstance().onPreferredPaymentChanged(NfcAdapter.PREFERRED_PAYMENT_CHANGED);
     }
@@ -890,9 +902,9 @@ public class CardEmulationManager
     }
 
     @Override
-    public void onEnabledForegroundNfcFServiceChanged(ComponentName service) {
-        mT3tIdentifiersCache.onEnabledForegroundNfcFServiceChanged(service);
-        mHostNfcFEmulationManager.onEnabledForegroundNfcFServiceChanged(service);
+    public void onEnabledForegroundNfcFServiceChanged(int userId, ComponentName service) {
+        mT3tIdentifiersCache.onEnabledForegroundNfcFServiceChanged(userId, service);
+        mHostNfcFEmulationManager.onEnabledForegroundNfcFServiceChanged(userId, service);
     }
 
     public List<StApduServiceInfo> getStServices(int userId, String category)
