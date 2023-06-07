@@ -139,12 +139,12 @@ public class HostEmulationManager {
         new Handler(Looper.getMainLooper())
                 .post(
                         () -> {
-                            if (DBG)
+                            if (service != null && DBG) {
                                 Log.d(
                                         TAG,
                                         "onPreferredPaymentServiceChanged() - service: "
                                                 + service.flattenToString());
-
+                            }
                             synchronized (mLock) {
                                 if (service != null) {
                                     bindPaymentServiceLocked(userId, service);
