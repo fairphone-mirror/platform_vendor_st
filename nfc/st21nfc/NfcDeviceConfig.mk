@@ -6,7 +6,7 @@
 ##########################  SYSTEM image  ############################
 ######################################################################
 
-#PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
+PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
 #PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_defaut_se=SIM1
 
 # If using ST's dual-implementation SecureElement service, the following
