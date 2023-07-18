@@ -1761,7 +1761,8 @@ public class NfcService implements DeviceHostListener {
                 Intent intent = new Intent(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED);
                 intent.setFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY_BEFORE_BOOT);
                 intent.putExtra(NfcAdapter.EXTRA_ADAPTER_STATE, mState);
-                mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+                // mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
+                mContext.sendBroadcastAsUser(intent, UserHandle.ALL);
             }
         }
 
