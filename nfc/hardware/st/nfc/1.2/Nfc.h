@@ -33,15 +33,15 @@ namespace nfc {
 namespace V1_2 {
 namespace implementation {
 
-using ::android::sp;
+using ::android::hidl::base::V1_0::IBase;
+using ::android::hardware::nfc::V1_2::INfc;
 using ::android::hardware::hidl_array;
 using ::android::hardware::hidl_memory;
 using ::android::hardware::hidl_string;
 using ::android::hardware::hidl_vec;
 using ::android::hardware::Return;
 using ::android::hardware::Void;
-using ::android::hardware::nfc::V1_2::INfc;
-using ::android::hidl::base::V1_0::IBase;
+using ::android::sp;
 struct Nfc : public V1_2::INfc, public hidl_death_recipient {
  public:
   // Methods from ::android::hardware::nfc::V1_0::INfc follow.

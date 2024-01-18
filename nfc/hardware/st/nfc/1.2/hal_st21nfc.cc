@@ -20,7 +20,8 @@
  *
  ******************************************************************************/
 
-#include <cutils/properties.h>
+#include <android-base/properties.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <hardware/nfc.h>
 #include <string.h>
@@ -29,22 +30,19 @@
 #include "android_logmsg.h"
 #include "hal_config.h"
 #include "halcore.h"
+#include "st21nfc_dev.h"
+
+#define VENDOR_LIB_PATH "/vendor/lib64/"
+#define VENDOR_LIB_EXT ".so"
 
 extern void HalCoreCallback(void* context, uint32_t event, const void* d,
                             size_t length);
 extern bool I2cOpenLayer(void* dev, HAL_CALLBACK callb, HALHANDLE* pHandle);
 extern void i2cSetTimeBetweenCmds(int ms);
 
-typedef struct {
-  struct nfc_nci_device nci_device;  // nci_device must be first struct member
-  // below declarations are private variables within HAL
-  nfc_stack_callback_t* p_cback;
-  nfc_stack_data_callback_t* p_data_cback;
-  HALHANDLE hHAL;
-  nfc_stack_callback_t* p_cback_unwrap;
-} st21nfc_dev_t;
+typedef int (*STEseReset)(void);
 
-const char* halVersion = "ST21NFC HAL1.2C Version 130-20220408-22W12p2";
+const char* halVersion = "ST21NFC HAL1.3C Version 140-20231112-23W45p1";
 
 uint8_t cmd_set_nfc_mode_enable[] = {0x2f, 0x02, 0x02, 0x02, 0x01};
 uint8_t hal_is_closed = 1;
@@ -53,6 +51,11 @@ st21nfc_dev_t dev;
 uint8_t hal_dta_state = 0;
 int nfc_mode = 0;
 int delay_in_raw_mode = 20;
+
+// To mimic the behavior of AIDL version for developer options
+#define VERBOSE_VENDOR_LOG_PROPERTY "persist.nfc.vendor_debug_enabled"
+#define VERBOSE_VENDOR_LOG_ENABLED "true"
+#define VERBOSE_VENDOR_LOG_DISABLED "false"
 
 using namespace android::hardware::nfc::V1_1;
 using namespace android::hardware::nfc::V1_2;
@@ -72,7 +75,7 @@ static bool client_is_nci_10 = false;
 
 extern void hal_wrapper_nfceeModeSetSent(uint8_t id, uint8_t mode);
 extern void hal_wrapper_unblockFwLogs();
-extern int hal_wrapper_send_config(int skip);
+extern int hal_wrapper_send_config(int skip, bool isAidl);
 extern void hal_wrapper_factoryReset();
 
 /* Make sure to always post nfc_stack_callback_t in a separate thread.
@@ -301,6 +304,21 @@ int StNfc_hal_open(nfc_stack_callback_t* p_cback,
   // Initialize and get global logging level
   InitializeSTLogLevel();
 
+  // Mimic AIDL behavior, if sysprop defined.
+  {
+    bool verbose_vendor_log =
+        android::base::GetProperty(VERBOSE_VENDOR_LOG_PROPERTY, "")
+                .compare(VERBOSE_VENDOR_LOG_ENABLED)
+            ? false
+            : true;
+    hal_wrapper_setFwLogging(verbose_vendor_log);
+    if (verbose_vendor_log && hal_conf_trace_level < STNFC_TRACE_LEVEL_VERBOSE) {
+      hal_trace_level = STNFC_TRACE_LEVEL_VERBOSE;
+    } else {
+      hal_trace_level = hal_conf_trace_level;
+    }
+  }
+
   if ((hal_is_closed || !async_callback_data.thread_running) &&
       (async_callback_thread_start() != 0)) {
     dev.p_cback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_FAILED);
@@ -415,7 +433,7 @@ int StNfc_hal_core_initialized(uint8_t* p_core_init_rsp_params) {
   (void)pthread_mutex_lock(&hal_mtx);
   hal_dta_state = *p_core_init_rsp_params;
 
-  ret = hal_wrapper_send_config((client_is_nci_10 == true) ? 1 : 0);
+  ret = hal_wrapper_send_config((client_is_nci_10 == true) ? 1 : 0, false);
   (void)pthread_mutex_unlock(&hal_mtx);
 
   return ret;  // return != 0 to signal ready immediate
@@ -452,6 +470,23 @@ int StNfc_hal_close(int nfc_mode_value) {
   if (async_callback_thread_end() != 0) {
     STLOG_HAL_E("HAL st21nfc: %s async_callback_thread_end failed", __func__);
     return -1;  // We are doomed, stop it here, NOW !
+  }
+
+  std::string valueStr =
+      android::base::GetProperty("persist.vendor.nfc.streset", "");
+  if (valueStr.length() > 0) {
+    valueStr = VENDOR_LIB_PATH + valueStr + VENDOR_LIB_EXT;
+    void* stdll = dlopen(valueStr.c_str(), RTLD_NOW);
+    if (stdll) {
+      STLOG_HAL_D("STReset Cold reset");
+      STEseReset fn = (STEseReset)dlsym(stdll, "cold_reset");
+      if (fn) {
+        int ret = fn();
+        STLOG_HAL_D("STReset Result=%d", ret);
+      }
+    } else {
+      STLOG_HAL_D("%s not found, do nothing.", valueStr.c_str());
+    }
   }
 
   STLOG_HAL_D("HAL st21nfc: %s close", __func__);
@@ -515,7 +550,7 @@ void StNfc_hal_getConfig(android::hardware::nfc::V1_1::NfcConfig& config) {
   }
 
   if (GetNumValue(NAME_ISO_DEP_MAX_TRANSCEIVE, &num, sizeof(num))) {
-    config.maxIsoDepTransceiveLength = (int)num;
+    config.maxIsoDepTransceiveLength = (uint32_t)num;
   }
   if (GetNumValue(NAME_DEFAULT_OFFHOST_ROUTE, &num, sizeof(num))) {
     config.defaultOffHostRoute = num;

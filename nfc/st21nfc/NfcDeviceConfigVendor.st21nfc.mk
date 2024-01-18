@@ -6,12 +6,9 @@
 ##########################  VENDOR image  ############################
 ######################################################################
 
-# Merge the manifest as needed for NFC support.
-#DEVICE_MANIFEST_FILE += vendor/st/nfc/st21nfc/conf/manifest_nfc.xml
-
 # Copy the correct parameters of the NFC controller depending on the hardware layout and CLF version.
-PRODUCT_COPY_FILES += \
-      vendor/st/nfc/st21nfc/conf/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
+#PRODUCT_COPY_FILES += \
+#      $(NFC_RF_CONFIG_PATH)/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
 
 ################################################
 ## Configuration for ST NFC packages
@@ -31,13 +28,13 @@ PRODUCT_COPY_FILES += \
 # Stack configuration files (common for ST stack and AOSP stack)
 ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
    PRODUCT_COPY_FILES += \
-   vendor/st/nfc/system/nfc/conf/libnfc-nci.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
+   vendor/st/nfc/st21nfc/conf/libnfc-nci.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
    vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
 else
   # Configuration files for user build, remove some logs for GSMA certif
    PRODUCT_COPY_FILES += \
-   vendor/st/nfc/system/nfc/conf/libnfc-nci.conf.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
+   vendor/st/nfc/st21nfc/conf/libnfc-nci.conf.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
    vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
 endif
@@ -59,6 +56,4 @@ PRODUCT_PACKAGES += \
 # Init.rc files
 PRODUCT_COPY_FILES += \
    vendor/st/nfc/st21nfc/conf/init.vendor.st21nfc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.stnfc.rc:st
-
-
 

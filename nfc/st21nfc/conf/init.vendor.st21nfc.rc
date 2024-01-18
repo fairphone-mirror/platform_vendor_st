@@ -6,8 +6,8 @@ on post-fs-data
     chmod 0660 /dev/st21nfc
     chown nfc nfc /dev/st21nfc
 
-service stflashtool /vendor/bin/STFlashTool -c /vendor/etc/st21nfc_conf.txt
-	class late_start
-	group nfc
-	user nfc
-	oneshot
+service stflashtool /vendor/bin/STFlashTool
+    class late_start
+    group nfc
+    user nfc
+    oneshot
