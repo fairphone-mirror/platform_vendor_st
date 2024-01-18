@@ -27,6 +27,7 @@
 #include "hal_fd.h"
 #include "hal_auth.h"
 #include "halcore.h"
+#include "st21nfc_dev.h"
 
 extern void HalCoreCallback(void* context, uint32_t event, const void* d,
                             size_t length);
@@ -34,14 +35,6 @@ extern bool I2cOpenLayer(void* dev, HAL_CALLBACK callb, HALHANDLE* pHandle);
 extern void I2cCloseLayer();
 extern void I2cRecovery();
 extern int i2cNfccMayUseEse(int use);
-
-typedef struct {
-  struct nfc_nci_device nci_device;  // nci_device must be first struct member
-  // below declarations are private variables within HAL
-  nfc_stack_callback_t* p_cback;
-  nfc_stack_data_callback_t* p_data_cback;
-  HALHANDLE hHAL;
-} st21nfc_dev_t;
 
 static void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data);
 static void halWrapperCallback(uint8_t event, uint8_t event_status);
@@ -72,6 +65,12 @@ static uint8_t nciPropEnableFwDbgTraces[256];
 static uint8_t nciPropEnableFwDbgTracesLen = 0;
 static uint8_t nciPropGetFwDbgTracesConfig[] = {0x2F, 0x02, 0x05, 0x03,
                                                 0x00, 0x14, 0x01, 0x00};
+
+
+static uint8_t nciCoreResetNtfAbnormal[] = {0x60, 0x00, 0x05, 0x00, 0x01, 0x20, 0x02, 0x00};
+
+static bool isDebuggable;
+
 bool mReadFwConfigDone = false;
 
 bool mHciCreditLent = false;
@@ -84,6 +83,8 @@ bool mFwLogsUnblocked = false;
 bool isTimeout = false;
 int recoveryCount = 0;
 int const recoveryMax = 3;
+
+static bool sEnableFwLog = false;
 
 void wait_ready() {
   pthread_mutex_lock(&mutex);
@@ -129,7 +130,7 @@ bool hal_wrapper_open(st21nfc_dev_t* dev, nfc_stack_callback_t* p_cback,
   if (hal_fd_init() < 0) {
     return -1;
   }
-  mRetryFwDwl = 5;
+  mRetryFwDwl = 8;
 
   mHalWrapperState = HAL_WRAPPER_STATE_OPEN;
   mHalWrapperStateConfigInDtaMode = 0;
@@ -151,6 +152,7 @@ bool hal_wrapper_open(st21nfc_dev_t* dev, nfc_stack_callback_t* p_cback,
     return -1;  // We are doomed, stop it here, NOW !
   }
 
+  isDebuggable = property_get_int32("ro.debuggable", 0);
   mHalHandle = *pHandle;
 
   STLOG_HAL_V("%s Start Timer", __func__);
@@ -262,9 +264,13 @@ void hal_wrapper_send_core_config_prop(int skip) {
   }
 }
 
-int hal_wrapper_send_config(int skip) {
+int hal_wrapper_send_config(int skip, bool isAidl) {
   if (mHalWrapperState == HAL_WRAPPER_STATE_READY) {
     hal_wrapper_send_core_config_prop(skip);
+    return 0;
+  }
+  if (isAidl && (mHalWrapperState == HAL_WRAPPER_STATE_OPEN_CPLT)) {
+    hal_wrapper_send_core_config_prop(1);
     return 0;
   }
   // In other states, reject.
@@ -312,6 +318,8 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
   uint8_t coreResetCmd[] = {0x20, 0x00, 0x01, 0x01};
   unsigned long num = 0;
   int modifyNdefNfcee = 0;
+  unsigned long swp_log = 0;
+  unsigned long rf_log = 0;
 
   if ((mFwLogsUnblocked == false) && (p_data[0] == 0x6f) &&
       (p_data[1] == 0x02)) {
@@ -376,11 +384,16 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               break;
 
             case FU_UPDATE_FW:
-              STLOG_HAL_V("%s - Send APDU_GET_ATR_CMD", __func__);
-              if (!HalSendDownstreamTimer(mHalHandle, ApduGetAtr,
-                                          sizeof(ApduGetAtr),
-                                          FW_TIMER_DURATION)) {
-                STLOG_HAL_E("%s - SendDownstream failed", __func__);
+              if (((p_data[3] == 0x01) && (p_data[8] == HW_ST54L)) ||
+                  ((p_data[2] == 0x41) && (p_data[3] == 0xA2))) {  // ST54L
+                FwUpdateHandler(mHalHandle, data_len, p_data);
+              } else {
+                STLOG_HAL_V("%s - Send APDU_GET_ATR_CMD", __func__);
+                if (!HalSendDownstreamTimer(mHalHandle, ApduGetAtr,
+                                            sizeof(ApduGetAtr),
+                                            FW_TIMER_DURATION)) {
+                  STLOG_HAL_E("%s - SendDownstream failed", __func__);
+                }
               }
               mHalWrapperState = HAL_WRAPPER_STATE_UPDATE;
               break;
@@ -672,14 +685,51 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               case HAL_WRAPPER_CONFSUBSTATE_LOGGING_CONFIG_READING:  // LOGGING
                                                                      // was read
               {
+                bool firmware_debug_enabled =
+                    property_get_int32("persist.vendor.nfc.firmware_debug_enabled", 0);
+
                 if (GetNumValue(NAME_STNFC_FW_DEBUG_ENABLED, &num,
-                                sizeof(num))) {
+                                sizeof(num)) ||
+                    isDebuggable || sEnableFwLog) {
+                  if ((firmware_debug_enabled || sEnableFwLog) && (num == 0)) {
+                    num = 1;
+                    swp_log = 30;
+                    rf_log = 15;
+                  }
+
+                  if (num != 0) {
+                    if (!GetNumValue(NAME_STNFC_FW_SWP_LOG_SIZE, &swp_log,
+                                sizeof(swp_log))) {
+                      swp_log = 30;
+                    }
+                    if (!GetNumValue(NAME_STNFC_FW_RF_LOG_SIZE, &rf_log, sizeof(rf_log))) {
+                      rf_log = 15;
+                    }
+
+                    // limit swp and rf payload length between 4 and 30.
+                    if (swp_log > 30)
+                      swp_log = 30;
+                    else if (swp_log < 4)
+                      swp_log = 4;
+
+                    if (rf_log > 30)
+                      rf_log = 30;
+                    else if (rf_log < 4)
+                      rf_log = 4;
+
+                  } else {
+                    rf_log = p_data[15];
+                    swp_log = p_data[17];
+                  }
+
                   if (((num != 0) && (p_data[7] == 0)) ||
                       ((num == 0) && (p_data[7] != 0)) ||
                       ((num & 0x02) && (p_data[13] == 0)) ||
                       (((num & 0x02) == 0) && (p_data[13] == 0x01)) ||
                       ((num & 0x04) && (p_data[28] == 0)) ||
-                      (((num & 0x04) == 0) && (p_data[28] == 0x01))) {
+                      (((num & 0x04) == 0) && (p_data[28] == 0x01)) ||
+                      (rf_log != p_data[15]) ||
+                      (swp_log != p_data[17])) {
                     // we need to change the config.
                     // logging_config length: p_data[6]
                     memcpy(nciPropEnableFwDbgTraces, nciHeaderPropSetConfig,
@@ -697,6 +747,9 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
                     nciPropEnableFwDbgTraces[30] =
                         nciPropEnableFwDbgTraces[67] =
                             (((num & 0x4) == 0) ? 0x00 : 0x01);
+
+                    nciPropEnableFwDbgTraces[17] = (uint8_t)rf_log;
+                    nciPropEnableFwDbgTraces[19] = (uint8_t)swp_log;
 
                     nciPropEnableFwDbgTracesLen = p_data[6] + 9;
                     mHalWrapperStateConfigChanged = true;
@@ -953,6 +1006,8 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
               }
             }
           }
+        } else if (p_data[0] == 0x60 && p_data[1] == 0x00) {
+          p_data[3] = 0x0; // if a poweron on ntf is received in HAL_WRAPPER_STATE_READY, consider it like a unrecoverable error.
         } else if ((p_data[0] == 0x6f) && (p_data[1] == 0x05)) {
           // start timer
           mTimerStarted = true;
@@ -984,6 +1039,40 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
             HalSendDownstreamStopTimer(mHalHandle);
             mTimerStarted = false;
           }
+        } else if (data_len >= 4 && p_data[0] == 0x60 && p_data[1] == 0x07){
+          if (p_data[3] == 0xE1)
+          {
+            // Core Generic Error - Buffer Overflow Ntf - Restart all
+            STLOG_HAL_E("%s; Core Generic Error - restart",  __func__);
+            p_data[0] = 0x60;
+            p_data[1] = 0x00;
+            p_data[2] = 0x03;
+            p_data[3] = 0xE1;
+            p_data[4] = 0x00;
+            p_data[5] = 0x00;
+            data_len = 0x6;
+          } else if (IS_ST21NFCD() && (p_data[3] == 0xE6)) {
+            STLOG_HAL_E("%s; Clock Error - restart", __func__);
+            // Core Generic Error
+            p_data[0] = 0x60;
+            p_data[1] = 0x00;
+            p_data[2] = 0x03;
+            p_data[3] = 0xE6;
+            p_data[4] = 0x00;
+            p_data[5] = 0x00;
+            data_len = 0x6;
+          }
+        } else if ((p_data[0] != 0x40) && (p_data[0] != 0x60) &&
+                 (p_data[0] != 0x41) && (p_data[0] != 0x61) &&
+                 (p_data[0] != 0x42) && (p_data[0] != 0x62) &&
+                 (p_data[0] != 0x4f) && (p_data[0] != 0x6f) &&
+                 ((p_data[0] & 0xE0) != 0x00)) {
+          // Check if incorrect frame
+          // If so, send back fabricated CORE_RESET_NTF(abnormal) to force stack restart
+          STLOG_HAL_E("Received erroneous data, sending back CORE_RESET_NTF");
+          p_data = nciCoreResetNtfAbnormal;
+          data_len = sizeof(nciCoreResetNtfAbnormal);
+          mNfceeModeSetPendingId = false;
         }
         if (mNfceeModeSetPendingId) {
           if ((p_data[0] == 0x42) && (p_data[1] == 0x01) &&
@@ -1061,7 +1150,7 @@ void halWrapperDataCallback(uint16_t data_len, uint8_t* p_data) {
       break;
     case HAL_WRAPPER_STATE_UPDATE:  // 7
       STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_UPDATE", __func__);
-      UpdateHandler(mHalHandle, data_len, p_data);
+      FwUpdateHandler(mHalHandle, data_len, p_data);
       break;
     case HAL_WRAPPER_STATE_AUTH:  // 8
       STLOG_HAL_V("%s - mHalWrapperState = HAL_WRAPPER_STATE_AUTH", __func__);
@@ -1282,4 +1371,19 @@ void hal_wrapper_set_state(hal_wrapper_state_e new_wrapper_state) {
   ALOGD("nfc_set_state %d->%d", mHalWrapperState, new_wrapper_state);
 
   mHalWrapperState = new_wrapper_state;
+}
+
+/*******************************************************************************
+ **
+ ** Function         hal_wrapper_setFwLogging
+ **
+ ** Description      Enable the FW log by hte GUI if needed.
+ **
+ ** Returns          void
+ **
+ *******************************************************************************/
+void hal_wrapper_setFwLogging(bool enable) {
+  ALOGD("%s : enable = %d", __func__, enable);
+
+  sEnableFwLog = enable;
 }

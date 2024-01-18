@@ -62,13 +62,15 @@
 
 static int fidI2c = 0;
 static int cmdPipe[2] = {0, 0};
-static int is4bytesheader = 1;
+static int is4bytesheader = 0;
 static bool recovery_mode = false;
+static bool resetPulseDone = false;
 
 static struct pollfd event_table[2];
 static pthread_t threadHandle = (pthread_t)NULL;
 pthread_mutex_t i2ctransport_mtx = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t i2cguard_mtx = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t i2cguard_write = PTHREAD_MUTEX_INITIALIZER;
 
 /**************************************************************************************************
  *
@@ -82,6 +84,7 @@ static int i2cRecovery(int fid);
 static int i2cRead(int fid, uint8_t* pvBuffer, int length);
 static int i2cGetGPIOState(int fid);
 static int i2cWrite(int fd, const uint8_t* pvBuffer, int length);
+
 
 /**************************************************************************************************
  *
@@ -114,7 +117,12 @@ static void* I2cWorkerThread(void* arg) {
     int poll_status = poll(event_table, 2, -1);
 
     if (-1 == poll_status) {
-      STLOG_HAL_E("error in poll call\n");
+      poll_status = errno;
+      STLOG_HAL_E("error in poll call : %d - %s\n", poll_status,
+                  strerror(poll_status));
+      if ((poll_status == EINTR) || (poll_status == EAGAIN)) continue;
+
+      // other errors, we stop.
       break;
     }
 
@@ -136,10 +144,16 @@ static void* I2cWorkerThread(void* arg) {
           int bytesRead = i2cRead(fidI2c, buffer, hdrsz);
 
           if (bytesRead == hdrsz) {
-            if ((hdrsz == 4) && (buffer[0] == 0x60) && (buffer[1] == 0x00)) {
-              is4bytesheader = 0;  // read only 3 bytes until next reset. We are
-                                   // either in loader mode or in older firmware
+            if ((hdrsz == 3) && (buffer[0] == 0x7E) && resetPulseDone) {
+              is4bytesheader = 1;  // read 4 bytes until next reset
+              bytesRead = i2cRead(fidI2c, buffer + 3,
+                                  1);  // read the third byte of header
+              if (bytesRead != 1) {
+                STLOG_HAL_E("Failed to read last byte\n");
+              }
+              hdrsz = 4;
             }
+
             if ((hdrsz == 4) && (buffer[0] != 0x7E)) {
               extra = 1;  // we read 1 payload byte already
             } else if (hdrsz == 4) {
@@ -194,6 +208,7 @@ static void* I2cWorkerThread(void* arg) {
             }
 
             if (readOk == true) {
+              resetPulseDone = false;
               int remaining = buffer[2];
               bytesRead = 0;
 
@@ -256,7 +271,12 @@ static void* I2cWorkerThread(void* arg) {
             break;
           }
           if (length <= MAX_BUFFER_SIZE) {
-            read(cmdPipe[0], buffer, length);
+            ret = read(cmdPipe[0], buffer, length);
+            if (ret != (int)length) {
+              STLOG_HAL_E(
+                  "! Error, wrong read size from pipe\n");
+              break;
+            }
             i2cWrite(fidI2c, buffer, length);
           } else {
             STLOG_HAL_E(
@@ -278,6 +298,9 @@ static void* I2cWorkerThread(void* arg) {
   close(fidI2c);
   close(cmdPipe[0]);
   close(cmdPipe[1]);
+
+  // Stop here if we got a serious error above.
+  assert(closeThread);
 
   HalDestroy(hHAL);
   STLOG_HAL_D("thread exit\n");
@@ -351,7 +374,10 @@ void I2cCloseLayer() {
     return;
   }
 
+  (void)pthread_mutex_lock(&i2cguard_write);
   I2cWriteCmd(&cmd, sizeof(cmd));
+  (void)pthread_mutex_unlock(&i2cguard_write);
+
   /* wait for terminate */
   ret = pthread_join(threadHandle, (void**)NULL);
   if (ret != 0) {
@@ -381,6 +407,11 @@ void I2cRecovery() {
   recovery_mode = false;
   (void)pthread_mutex_unlock(&i2ctransport_mtx);
 }
+
+extern "C" void I2cRecoveryFactory() {
+  I2cRecovery();
+}
+
 /**************************************************************************************************
  *
  *                                      Private API Definition
@@ -433,8 +464,9 @@ static int i2cResetPulse(int fid) {
   }
   STLOG_HAL_D("! i2cResetPulse!!, result = %d", result);
   usleep(3000);  // wait for the CLF to boot before enable read
+  resetPulseDone = true;
   (void)pthread_mutex_unlock(&i2cguard_mtx);
-  is4bytesheader = 1;  // reset the flag
+  is4bytesheader = 0;  // reset the flag
   return result;
 } /* i2cResetPulse*/
 
@@ -445,11 +477,18 @@ static int i2cResetPulse(int fid) {
  */
 static int i2cRecovery(int fid) {
   int result;
+  uint8_t cmd = 'n';
 
   if (-1 == (result = ioctl(fid, ST21NFC_RECOVERY, NULL))) {
     result = -1;
   }
   STLOG_HAL_D("! i2cRecovery!!, result = %d", result);
+
+  (void)pthread_mutex_lock(&i2cguard_write);
+  // send NOOP to the I2CWorkerThread to re-enter in poll and rearm the IRQ handler
+  I2cWriteCmd(&cmd, sizeof(cmd));
+  (void)pthread_mutex_unlock(&i2cguard_write);
+
   return result;
 } /* i2cRecovery*/
 
@@ -536,9 +575,10 @@ redo:
   }
   /* If we're here, we failed to write to NFCC. Retry after 500ms because some
   CPUs have shown such long unavailability sometimes */
-  if (halfsecs < 10) {
+  if (halfsecs < 4) {
     usleep(500000);
     halfsecs++;
+    retries = 0;
     goto redo;
   }
   /* The CLF did not recover, give up */

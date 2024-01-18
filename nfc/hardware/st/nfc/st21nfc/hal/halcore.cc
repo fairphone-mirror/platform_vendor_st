@@ -25,22 +25,16 @@
 #include <string.h>
 #include "android_logmsg.h"
 #include "halcore_private.h"
+#include "st21nfc_dev.h"
 
 extern int I2cWriteCmd(const uint8_t* x, size_t len);
 extern void DispHal(const char* title, const void* data, size_t length);
 
 extern uint32_t ScrProtocolTraceFlag;  // = SCR_PROTO_TRACE_ALL;
+extern pthread_mutex_t i2cguard_write;
 
 // HAL WRAPPER
 static void HalStopTimer(HalInstance* inst);
-
-typedef struct {
-  struct nfc_nci_device nci_device;  // nci_device must be first struct member
-  // below declarations are private variables within HAL
-  nfc_stack_callback_t* p_cback;
-  nfc_stack_data_callback_t* p_data_cback;
-  HALHANDLE hHAL;
-} st21nfc_dev_t;  // beware, is a duplication of structure in nfc_nci_st21nfc.c
 
 /**************************************************************************************************
  *
@@ -91,11 +85,12 @@ void HalCoreCallback(void* context, uint32_t event, const void* d,
 
       // Send write command to IO thread
       cmd = 'W';
+      (void)pthread_mutex_lock(&i2cguard_write);
       I2cWriteCmd(&cmd, sizeof(cmd));
-      I2cWriteCmd((const uint8_t*)&length, sizeof(length));
+      I2cWriteCmd((const uint8_t *)&length, sizeof(length));
       I2cWriteCmd(data, length);
+      (void)pthread_mutex_unlock(&i2cguard_write);
       break;
-
     case HAL_EVENT_DATAIND:
       STLOG_HAL_V("!! got event HAL_EVENT_DATAIND for %zu bytes\n", length);
 
@@ -120,7 +115,9 @@ void HalCoreCallback(void* context, uint32_t event, const void* d,
 
       // Write terminate command
       cmd = 'X';
+      (void)pthread_mutex_lock(&i2cguard_write);
       I2cWriteCmd(&cmd, sizeof(cmd));
+      (void)pthread_mutex_unlock(&i2cguard_write);
       break;
 
     case HAL_EVENT_TIMER_TIMEOUT:
@@ -139,13 +136,7 @@ void HalCoreCallback(void* context, uint32_t event, const void* d,
  * @param flags Configure if debug and trace allowed, trace level
  */
 HALHANDLE HalCreate(void* context, HAL_CALLBACK callback, uint32_t flags) {
-  /*   bool halTraceMask = true;
-
-     if (flags & HAL_FLAG_NO_DEBUG) {
-         halTraceMask = false;
-     }
- */
-  STLOG_HAL_V("HalCreate enter\n");
+  STLOG_HAL_V("%s; enter", __func__);
 
   HalInstance* inst = (HalInstance*)calloc(1, sizeof(HalInstance));
 
@@ -229,7 +220,7 @@ HALHANDLE HalCreate(void* context, HAL_CALLBACK callback, uint32_t flags) {
     return NULL;
   }
 
-  STLOG_HAL_V("HalCreate exit\n");
+  STLOG_HAL_V("%s; exit", __func__);
   return (HALHANDLE)inst;
 }
 
@@ -674,7 +665,7 @@ static void* HalWorkerThread(void* arg) {
   HalInstance* inst = (HalInstance*)arg;
   inst->exitRequest = false;
 
-  STLOG_HAL_V("thread running\n");
+  STLOG_HAL_V("%s; thread running", __func__);
 
   while (!inst->exitRequest) {
     struct timespec now = HalGetTimestamp();
@@ -754,7 +745,7 @@ static void* HalWorkerThread(void* arg) {
               break;
 
             case MSG_RX_DATA:
-              STLOG_HAL_V("received new data from CLF\n");
+              STLOG_HAL_V("received new data from CLF");
               HalOnNewUpstreamFrame(inst, (unsigned char*)msg.payload,
                                     msg.length);
               break;
@@ -762,14 +753,14 @@ static void* HalWorkerThread(void* arg) {
             case MSG_TIMER_START:
               // Start timer
               HalStartTimer(inst, msg.length);
-              STLOG_HAL_D("MSG_TIMER_START \n");
+              STLOG_HAL_D("MSG_TIMER_START");
               break;
             default:
-              STLOG_HAL_E("!received unkown thread message?\n");
+              STLOG_HAL_E("!received unkown thread message?");
               break;
           }
         } else {
-          STLOG_HAL_E("!got wakeup in workerthread, but no message here? ?\n");
+          STLOG_HAL_E("!got wakeup in workerthread, but no message here? ?");
         }
       } break;
 
@@ -777,13 +768,13 @@ static void* HalWorkerThread(void* arg) {
 
         STLOG_HAL_E(
             "!Something went horribly wrong.. The semaphore wait function "
-            "failed\n");
+            "failed");
         inst->exitRequest = true;
         break;
     }
   }
 
-  STLOG_HAL_D("thread about to exit\n");
+  STLOG_HAL_D("thread about to exit");
   return NULL;
 }
 
