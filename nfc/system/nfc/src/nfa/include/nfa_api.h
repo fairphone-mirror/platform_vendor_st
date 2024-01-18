@@ -65,11 +65,7 @@
 #define NFA_STATUS_RF_TRANSMISSION_ERR NCI_STATUS_RF_TRANSMISSION_ERR
 /* Unexpected data    */
 #define NFA_STATUS_RF_UNEXPECTED_DATA NCI_STATUS_RF_UNEXPECTED_DATA
-#endif
-/* RF Timeout           */
-#define NFA_STATUS_TIMEOUT NCI_STATUS_TIMEOUT
 
-#ifdef ST21NFC
 /* Command started successfully */
 #define NFA_STATUS_CMD_STARTED NFC_STATUS_CMD_STARTED
 /* 7816 Status Word is not command complete(0x9000) */
@@ -84,7 +80,6 @@
 #define NFA_STATUS_TIMEOUT NCI_STATUS_TIMEOUT
 
 #define NFA_STATUS_CONTINUE NFC_STATUS_CONTINUE
-
 /* Out of GKI buffers */
 #define NFA_STATUS_NO_BUFFERS NFC_STATUS_NO_BUFFERS
 /* Protocol mismatch between API and activated one */
@@ -98,7 +93,6 @@
 #define NFA_STATUS_BAD_HANDLE NFC_STATUS_BAD_HANDLE
 /* congested                                        */
 #define NFA_STATUS_CONGESTED NFC_STATUS_CONGESTED
-
 typedef uint8_t tNFA_STATUS;
 
 /* Handle for NFA registrations and connections */
@@ -125,13 +119,13 @@ typedef uint16_t tNFA_HANDLE;
 typedef uint8_t tNFA_PMID;
 
 /* Definitions for tNFA_TECHNOLOGY_MASK */
-#define NFA_TECHNOLOGY_MASK_A 0x01 /* NFC Technology A             */
-#define NFA_TECHNOLOGY_MASK_B 0x02 /* NFC Technology B             */
-#define NFA_TECHNOLOGY_MASK_F 0x04 /* NFC Technology F             */
+#define NFA_TECHNOLOGY_MASK_A 0x01        /* NFC Technology A             */
+#define NFA_TECHNOLOGY_MASK_B 0x02        /* NFC Technology B             */
+#define NFA_TECHNOLOGY_MASK_F 0x04        /* NFC Technology F             */
 /* TECHNOLOGY_MASK_V in NCI2.0 and TECHNOLOGY_MASK_15693 proprietary in NCI1.0*/
 #define NFA_TECHNOLOGY_MASK_V 0x08
-#define NFA_TECHNOLOGY_MASK_B_PRIME 0x10 /* Proprietary Technology       */
-#define NFA_TECHNOLOGY_MASK_KOVIO 0x20   /* Proprietary Technology       */
+#define NFA_TECHNOLOGY_MASK_B_PRIME 0x10  /* Proprietary Technology       */
+#define NFA_TECHNOLOGY_MASK_KOVIO 0x20    /* Proprietary Technology       */
 /* NFC technology NFC-DEP protocol active mode */
 #define NFA_TECHNOLOGY_MASK_ACTIVE 0x40
 /* NFC Technology A active mode */
@@ -190,6 +184,10 @@ typedef uint8_t tNFA_PROTOCOL_MASK;
 #ifdef ST21NFC
 /* for INTF_ACTIVATED NCI message for wallet */
 #define NFA_DM_INTF_ACTIVATED_EVT 0xFE
+#ifdef ST21NFC_DTA
+/* for CORE_GENERIC_ERROR_NTF for DTA automation */
+#define NFA_DM_GEN_ERROR_EVT 0xFD
+#endif  // ST21NFC_DTA
 #endif  // ST21NFC
 
 /* T1T HR length            */
@@ -220,9 +218,9 @@ typedef struct {
 
 /* Data for NFA_DM_GET_CONFIG_EVT */
 typedef struct {
-  tNFA_STATUS status;  /* NFA_STATUS_OK if successful              */
-  uint16_t tlv_size;   /* The length of TLV                        */
-  uint8_t* param_tlvs; /* TLV (Parameter ID-Len-Value byte stream) */
+  tNFA_STATUS status;    /* NFA_STATUS_OK if successful              */
+  uint16_t tlv_size;     /* The length of TLV                        */
+  uint8_t* param_tlvs;   /* TLV (Parameter ID-Len-Value byte stream) */
 } tNFA_GET_CONFIG;
 
 /* Structure to store screen state */
@@ -286,16 +284,16 @@ typedef struct {
 
 /* Union of all DM callback structures */
 typedef union {
-  tNFA_STATUS status; /* NFA_DM_ENABLE_EVT        */
+  tNFA_STATUS status;                 /* NFA_DM_ENABLE_EVT        */
 #ifdef ST21NFC
   tNFA_ENABLE enable;                 /* NFA_DM_ENABLE_EVT        */
   tNFA_INTF_ACTIVATED intf_activated; /* NFA_DM_INTF_ACTIVATED_EVT */
 #endif
-  tNFA_SET_CONFIG set_config;          /* NFA_DM_SET_CONFIG_EVT    */
-  tNFA_GET_CONFIG get_config;          /* NFA_DM_GET_CONFIG_EVT    */
-  tNFA_DM_PWR_MODE_CHANGE power_mode;  /* NFA_DM_PWR_MODE_CHANGE_EVT   */
-  tNFA_DM_RF_FIELD rf_field;           /* NFA_DM_RF_FIELD_EVT      */
-  void* p_vs_evt_data;                 /* Vendor-specific evt data */
+  tNFA_SET_CONFIG set_config;         /* NFA_DM_SET_CONFIG_EVT    */
+  tNFA_GET_CONFIG get_config;         /* NFA_DM_GET_CONFIG_EVT    */
+  tNFA_DM_PWR_MODE_CHANGE power_mode; /* NFA_DM_PWR_MODE_CHANGE_EVT   */
+  tNFA_DM_RF_FIELD rf_field;          /* NFA_DM_RF_FIELD_EVT      */
+  void* p_vs_evt_data;                /* Vendor-specific evt data */
   tNFA_DM_POWER_STATE power_sub_state; /* power sub state */
 } tNFA_DM_CBACK_DATA;
 
@@ -392,13 +390,19 @@ typedef enum {
 /* T3T Polling command completed */
 #define NFA_T3T_POLL_CMD_CPLT_EVT 41
 #endif
+
+#ifdef ST21NFC
 #define NFA_ACTIVATED_UPDATE_EVT \
   42 /* Activated intf for updating the   tech variables */
+#endif
 
 /* NFC deactivation type */
 #define NFA_DEACTIVATE_TYPE_IDLE NFC_DEACTIVATE_TYPE_IDLE
 #define NFA_DEACTIVATE_TYPE_SLEEP NFC_DEACTIVATE_TYPE_SLEEP
 #define NFA_DEACTIVATE_TYPE_DISCOVERY NFC_DEACTIVATE_TYPE_DISCOVERY
+#ifdef ST21NFC
+#define NFA_DEACTIVATE_TYPE_LPTD NFC_DEACTIVATE_TYPE_LPTD
+#endif
 
 typedef uint8_t tNFA_DEACTIVATE_TYPE;
 
@@ -696,11 +700,11 @@ typedef struct {
   /*
   ** Discovery Configuration Parameters for Listen ISO-DEP
   */
-  bool li_enable; /* TRUE if listening ISO-DEP            */
-  uint8_t li_fwi; /* Frame Waiting Time Integer           */
+  bool li_enable;            /* TRUE if listening ISO-DEP            */
+  uint8_t li_fwi;            /* Frame Waiting Time Integer           */
 #ifdef ST21NFC
-  uint8_t li_a_rats_tb1; /* RATS response interface Byte TB1     */
-  uint8_t li_a_rats_tc1; /* RATS response interface Byte TC1     */
+  uint8_t li_a_rats_tb1;     /* RATS response interface Byte TB1     */
+  uint8_t li_a_rats_tc1;     /* RATS response interface Byte TC1     */
 #endif
   uint8_t la_hist_bytes_len; /* historical bytes for Listen-A        */
   uint8_t la_hist_bytes[NFA_LA_MAX_HIST_BYTES];
@@ -798,7 +802,9 @@ typedef void(tNFA_NDEF_CBACK)(tNFA_NDEF_EVT event, tNFA_NDEF_EVT_DATA* p_data);
 /* NFA VSC Callback */
 typedef void(tNFA_VSC_CBACK)(uint8_t event, uint16_t param_len,
                              uint8_t* p_param);
+#ifdef ST21NFC
 typedef void(tNFA_RESTART_CBACK)();
+#endif
 
 /*****************************************************************************
 **  External Function Declarations
@@ -1240,6 +1246,24 @@ extern tNFA_STATUS NFA_UpdateRFCommParams(tNFA_RF_COMM_PARAMS* p_params);
 *******************************************************************************/
 extern tNFA_STATUS NFA_Deactivate(bool sleep_mode);
 
+#ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         NFA_DeactivateExt
+**
+** Description
+**                  If deact_type=NFA_DEACTIVATE_TYPE_LPTD:
+**                      Deselect the activated device by deactivating into LPTD
+**                      Pres check mode.
+**
+**
+** Returns          NFA_STATUS_OK if successfully initiated
+**                  NFA_STATUS_FAILED otherwise
+**
+*******************************************************************************/
+extern tNFA_STATUS NFA_DeactivateExt(tNFA_DEACTIVATE_TYPE deact_type);
+#endif
+
 /*******************************************************************************
 **
 ** Function         NFA_SendRawFrame
@@ -1371,7 +1395,20 @@ extern tNFA_STATUS NFA_PowerOffSleepMode(bool start_stop);
 **
 *******************************************************************************/
 extern tNFC_STATUS NFA_RegVSCback(bool is_register, tNFA_VSC_CBACK* p_cback);
+
+#ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         NFA_RegRestartCback
+**
+** Description      This function is called to register or de-register a
+**                  callback function to receive restart requests
+**
+** Returns          tNFC_STATUS
+**
+*******************************************************************************/
 extern void NFA_RegRestartCback(tNFA_RESTART_CBACK* p_cback);
+#endif
 
 /*******************************************************************************
 **

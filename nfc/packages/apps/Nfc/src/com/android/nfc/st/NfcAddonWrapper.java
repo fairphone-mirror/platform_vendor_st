@@ -1,3 +1,18 @@
+/*
+ * Copyright (C) 2018 ST Microelectronics S.A.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
 package com.android.nfc.st;
 
 import android.content.Context;
@@ -65,35 +80,34 @@ public class NfcAddonWrapper implements ISeController.Callback {
     }
 
     public void applyInitializeSequence() {
-
         PackageManager pm = mContext.getPackageManager();
         boolean isHceCapable = pm.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION);
-        boolean isBeamCapable = pm.hasSystemFeature(PackageManager.FEATURE_NFC_BEAM);
 
         boolean isHceOn = false;
 
         if (isHceCapable) {
             Log.d(TAG, "applyInitializeSequence() - isHceCapable=1");
 
-            //            ContentResolver mContentResolver = mContext.getContentResolver();
+            // ContentResolver mContentResolver = mContext.getContentResolver();
             int hceFlag = mPrefs.getInt(PREF_MODE_HCE, NfcSettingsAdapter.FLAG_ON);
             if (hceFlag == 1) {
                 isHceOn = true;
             }
+        } else {
+            mPrefsEditor.putInt(PREF_MODE_HCE, NfcSettingsAdapter.FLAG_OFF);
+            mPrefsEditor.apply();
         }
 
         Log.d(TAG, "applyInitializeSequence() - isHceOn = " + isHceOn);
-        Log.d(TAG, "applyInitializeSequence() - isBeamCapable = " + isBeamCapable);
         // Settings.Global.NFC_HCE_ON to "nfc_hce_on"
         int mode = 0;
-        if (mPrefs.getInt(PREF_MODE_READER, NfcSettingsAdapter.FLAG_ON)
-                == NfcSettingsAdapter.FLAG_ON) {
+        if (mPrefs.getInt(PREF_MODE_READER, NfcSettingsAdapter.FLAG_ON) == NfcSettingsAdapter.FLAG_ON) {
             mode |= NfcSettingsAdapter.MODE_READER;
         }
-        if ((mPrefs.getInt(PREF_MODE_P2P, NfcSettingsAdapter.FLAG_ON) == NfcSettingsAdapter.FLAG_ON)
-                && (isBeamCapable)) {
-            mode |= NfcSettingsAdapter.MODE_P2P;
-        }
+
+        mPrefsEditor.putInt(PREF_MODE_P2P, NfcSettingsAdapter.FLAG_OFF);
+        mPrefsEditor.apply();
+
         if (isHceOn) {
             mode |= NfcSettingsAdapter.MODE_HCE;
         }
@@ -117,13 +131,8 @@ public class NfcAddonWrapper implements ISeController.Callback {
             modeBitmap &= ~0x2;
         }
 
-        if ((mode & NfcSettingsAdapter.MODE_P2P) != 0) {
-            modeBitmap |= 0x4; // listen
-            modeBitmap |= 0x8; // poll
-        } else {
-            modeBitmap &= ~0x4;
-            modeBitmap &= ~0x8;
-        }
+        modeBitmap &= ~0x4;
+        modeBitmap &= ~0x8;
 
         mStExtensions.setRfConfiguration(modeBitmap, techArray);
     }
@@ -193,6 +202,7 @@ public class NfcAddonWrapper implements ISeController.Callback {
 
     // Nfc Framework API
     public void setModeFlag(boolean isNfcEnabled, int mode, int flag, Object syncObj) {
+        PackageManager pm = mContext.getPackageManager();
         Log.d(
                 TAG,
                 "setModeFlag() - isNfcEnabled = "
@@ -206,14 +216,16 @@ public class NfcAddonWrapper implements ISeController.Callback {
 
         // Retrieve current RfConfiguration
         byte[] techArray = new byte[4];
-        int modeBitmap = mStExtensions.getRfConfiguration(techArray);
+        int modeBitmap = 0x00;
+        if (isNfcEnabled) {
+            modeBitmap = mStExtensions.getRfConfiguration(techArray);
+        }
 
         synchronized (syncObj) {
-            if ((mode
-                                    > (NfcSettingsAdapter.MODE_READER
-                                            | NfcSettingsAdapter.MODE_P2P
-                                            | NfcSettingsAdapter.MODE_HCE)
-                            || mode < 0)
+            if ((mode > (NfcSettingsAdapter.MODE_READER
+                    | NfcSettingsAdapter.MODE_P2P
+                    | NfcSettingsAdapter.MODE_HCE)
+                    || mode < 0)
                     || (flag != NfcSettingsAdapter.FLAG_ON
                             && flag != NfcSettingsAdapter.FLAG_OFF)) {
                 Log.d(
@@ -234,24 +246,32 @@ public class NfcAddonWrapper implements ISeController.Callback {
             }
 
             if ((mode & NfcSettingsAdapter.MODE_P2P) != 0) {
-                mPrefsEditor.putInt(PREF_MODE_P2P, flag);
-                mPrefsEditor.apply();
-
-                if (flag == NfcSettingsAdapter.FLAG_OFF) {
-                    modeBitmap &= ~0xC;
+                if (!pm.hasSystemFeature(PackageManager.FEATURE_NFC_BEAM)) {
+                    Log.w(TAG, "setModeFlag() - P2P requested but feature unavailable");
                 } else {
-                    modeBitmap |= 0xC;
+                    mPrefsEditor.putInt(PREF_MODE_P2P, flag);
+                    mPrefsEditor.apply();
+
+                    if (flag == NfcSettingsAdapter.FLAG_OFF) {
+                        modeBitmap &= ~0xC;
+                    } else {
+                        modeBitmap |= 0xC;
+                    }
                 }
             }
 
             if ((mode & NfcSettingsAdapter.MODE_HCE) != 0) {
-                mPrefsEditor.putInt(PREF_MODE_HCE, flag);
-                mPrefsEditor.apply();
-
-                if (flag == NfcSettingsAdapter.FLAG_OFF) {
-                    modeBitmap &= ~0x2;
+                if (!pm.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)) {
+                    Log.w(TAG, "setModeFlag() - HCE requested but feature unavailable");
                 } else {
-                    modeBitmap |= 0x2;
+                    mPrefsEditor.putInt(PREF_MODE_HCE, flag);
+                    mPrefsEditor.apply();
+
+                    if (flag == NfcSettingsAdapter.FLAG_OFF) {
+                        modeBitmap &= ~0x2;
+                    } else {
+                        modeBitmap |= 0x2;
+                    }
                 }
             }
 

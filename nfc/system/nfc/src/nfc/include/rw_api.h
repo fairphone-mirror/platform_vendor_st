@@ -28,8 +28,8 @@
 #include "nfc_api.h"
 #include "tags_defs.h"
 
-#define RW_T1T_BLD_ADD(a, k, y) (a) = (((k)&0xF) << 3) | ((y)&0x7);
-#define RW_T1T_BLD_ADDS(a, s) (a) = (((s)&0xF) << 4);
+#define RW_T1T_BLD_ADD(a, k, y) (a) = (((k) & 0xF) << 3) | ((y) & 0x7);
+#define RW_T1T_BLD_ADDS(a, s) (a) = (((s) & 0xF) << 4);
 
 #define RW_T1T_FIRST_EVT 0x20
 #define RW_T2T_FIRST_EVT 0x40
@@ -211,8 +211,9 @@ typedef struct {
   tNFC_PROTOCOL protocol; /* protocol used to detect NDEF */
   uint32_t max_size;      /* max number of bytes available for NDEF data */
   uint32_t cur_size;      /* current size of stored NDEF data (in bytes) */
-  tRW_NDEF_FLAG flags; /* Flags to indicate NDEF capability,formated,formatable
-                          and read only */
+  tRW_NDEF_FLAG
+      flags; /* Flags to indicate NDEF capability,formated,formatable and read
+                only */
 } tRW_DETECT_NDEF_DATA;
 
 typedef struct {

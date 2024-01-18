@@ -13,25 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * ****************************************************************************
- *
- * <p>The original Work has been changed by ST Microelectronics S.A.
- *
- * <p>Copyright (C) 2017 ST Microelectronics S.A.
- *
- * <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
- * except in compliance with the License. You may obtain a copy of the License at
- *
- * <p>http://www.apache.org/licenses/LICENSE-2.0
- *
- * <p>Unless required by applicable law or agreed to in writing, software distributed under the
- * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either
- * express or implied. See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * <p>****************************************************************************
- */
 package com.android.nfc.cardemulation;
 
 import android.app.ActivityManager;
@@ -41,13 +22,14 @@ import android.content.Intent;
 import android.database.ContentObserver;
 import android.net.Uri;
 import android.nfc.cardemulation.CardEmulation;
+import android.nfc.cardemulation.Utils;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.provider.Settings.SettingNotFoundException;
+import android.sysprop.NfcProperties;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
 import com.android.nfc.ForegroundUtils;
@@ -70,8 +52,7 @@ import java.util.List;
  */
 public class PreferredServices implements com.android.nfc.ForegroundUtils.Callback {
     static final String TAG = "HCENfc_PreferredServices";
-    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
-
+    static final boolean DBG = NfcProperties.debug_enabled().orElse(false);
     static final Uri paymentDefaultUri =
             Settings.Secure.getUriFor(Settings.Secure.NFC_PAYMENT_DEFAULT_COMPONENT);
     static final Uri paymentForegroundUri =
@@ -82,7 +63,7 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
     final RegisteredServicesCache mServiceCache;
     final RegisteredAidCache mAidCache;
     final Callback mCallback;
-    final ForegroundUtils mForegroundUtils = ForegroundUtils.getInstance();
+    final ForegroundUtils mForegroundUtils;
     final Handler mHandler = new Handler(Looper.getMainLooper());
 
     final class PaymentDefaults {
@@ -123,17 +104,19 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
         if (DBG) Log.d(TAG, "constructor");
 
         mContext = context;
+        mForegroundUtils = ForegroundUtils.getInstance(
+                context.getSystemService(ActivityManager.class));
         mServiceCache = serviceCache;
         mAidCache = aidCache;
         mCallback = callback;
         mSettingsObserver = new SettingsObserver(mHandler);
-        mContext.getContentResolver()
-                .registerContentObserver(
-                        paymentDefaultUri, true, mSettingsObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserverAsUser(
+                paymentDefaultUri,
+                true, mSettingsObserver, UserHandle.ALL);
 
-        mContext.getContentResolver()
-                .registerContentObserver(
-                        paymentForegroundUri, true, mSettingsObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserverAsUser(
+                paymentForegroundUri,
+                true, mSettingsObserver, UserHandle.ALL);
 
         // Load current settings defaults for payments
         loadDefaultsFromSettings(ActivityManager.getCurrentUser(), false);
@@ -178,23 +161,19 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
         }
 
         // Load current payment default from settings
+        UserHandle currentUser = UserHandle.of(ActivityManager.getCurrentUser());
         UserManager um =
-                mContext.createContextAsUser(
-                                UserHandle.of(ActivityManager.getCurrentUser()), /*flags=*/ 0)
+                mContext.createContextAsUser(currentUser, /*flags=*/ 0)
                         .getSystemService(UserManager.class);
         List<UserHandle> userHandles = um.getEnabledProfiles();
-
         String name = null;
         String newDefaultName = null;
         UserHandle newUser = null;
-        UserHandle currentUser = null;
         // search for default payment setting within enabled profiles
         for (UserHandle uh : userHandles) {
-            name =
-                    Settings.Secure.getStringForUser(
-                            mContext.getContentResolver(),
-                            Settings.Secure.NFC_PAYMENT_DEFAULT_COMPONENT,
-                            uh.getIdentifier());
+            name = Settings.Secure.getString(
+                    mContext.createContextAsUser(uh, 0).getContentResolver(),
+                    Settings.Secure.NFC_PAYMENT_DEFAULT_COMPONENT);
 
             if (DBG) Log.d(TAG, "loadDefaultsFromSettings() - new defaultNfcPayment name: " + name);
 
@@ -206,6 +185,10 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
                 currentUser = uh;
             }
         }
+        if (currentUser == null) {
+            Log.e(TAG, "NULL/ Error fetching currentUser info");
+            return;
+        }
         // no default payment setting in all profles
         if (newUser == null) {
             newUser = currentUser;
@@ -215,19 +198,15 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
         boolean preferForeground = false;
         try {
             // get the setting from the main user instead of from the user profiles.
-            preferForeground =
-                    Settings.Secure.getIntForUser(
-                                    mContext.getContentResolver(),
-                                    Settings.Secure.NFC_PAYMENT_FOREGROUND,
-                                    currentUser.getIdentifier())
-                            != 0;
+            preferForeground = Settings.Secure.getInt(mContext
+                    .createContextAsUser(currentUser, 0).getContentResolver(),
+                    Settings.Secure.NFC_PAYMENT_FOREGROUND) != 0;
 
             if (DBG)
                 Log.d(
                         TAG,
                         "loadDefaultsFromSettings() - current preferForeground: "
                                 + preferForeground);
-
         } catch (SettingNotFoundException e) {
         }
         synchronized (mLock) {
@@ -324,6 +303,7 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
                     // Update values
                     mPaymentDefaults.settingsDefault = mPaymentDefaults.currentPreferred;
                     mPaymentDefaults.currentPreferred = newDefault;
+                    mPaymentDefaults.mUserHandle = newUser;
                 } else {
 
                     if (DBG) Log.d(TAG, "loadDefaultsFromSettings() - Still in overflow");
@@ -353,8 +333,10 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
                 mPaymentDefaults.settingsDefault = newDefault;
                 if (newDefault != null && !newDefault.equals(mPaymentDefaults.currentPreferred)) {
                     mPaymentDefaults.currentPreferred = newDefault;
+                    mPaymentDefaults.mUserHandle = newUser;
                 } else if (newDefault == null && mPaymentDefaults.currentPreferred != null) {
                     mPaymentDefaults.currentPreferred = newDefault;
+                    mPaymentDefaults.mUserHandle = newUser;
                 } else {
                     // Same default as before
                 }
@@ -735,53 +717,34 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
         if (DBG) Log.d(TAG, "packageHasPreferredService() - packageName: " + packageName);
 
         if (packageName == null) return false;
-
-        if (mPaymentDefaults.currentPreferred != null
-                && packageName.equals(mPaymentDefaults.currentPreferred.getPackageName())) {
-            return true;
-        } else if (mForegroundCurrent != null
-                && packageName.equals(mForegroundCurrent.getPackageName())) {
-            return true;
-        } else {
-            return false;
+        synchronized (mLock) {
+            if (mPaymentDefaults.currentPreferred != null
+                    && packageName.equals(mPaymentDefaults.currentPreferred.getPackageName())) {
+                return true;
+            }
+            return (mForegroundCurrent != null
+                && packageName.equals(mForegroundCurrent.getPackageName()));
         }
     }
 
     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
-        pw.println("HCENfc_PreferredServices - Preferred services (in order of importance): ");
-        pw.println(
-                "HCENfc_PreferredServices -     *** Current preferred foreground service: "
-                        + mForegroundCurrent
-                        + " (UID:"
-                        + mForegroundCurrentUid
-                        + ")");
-        pw.println(
-                "HCENfc_PreferredServices -     *** Current preferred payment service: "
-                        + mPaymentDefaults.currentPreferred
-                        + "("
-                        + getUserName(mPaymentDefaults.mUserHandle)
-                        + ")");
-        pw.println(
-                "HCENfc_PreferredServices -         Next tap default: "
-                        + mNextTapDefault
-                        + " ("
-                        + getUserName(UserHandle.of(mNextTapDefaultUserId))
-                        + ")");
-        pw.println(
-                "HCENfc_PreferredServices -         Default for foreground app (UID: "
-                        + mForegroundUid
-                        + "): "
-                        + mForegroundRequested);
-        pw.println(
-                "HCENfc_PreferredServices -         Default in payment settings: "
-                        + mPaymentDefaults.settingsDefault
-                        + "("
-                        + getUserName(mPaymentDefaults.mUserHandle)
-                        + ")");
-        pw.println(
-                "HCENfc_PreferredServices -         Payment settings allows override: "
-                        + mPaymentDefaults.preferForeground);
-        pw.println("");
+        synchronized (mLock) {
+            pw.println("Preferred services (in order of importance): ");
+            pw.println("    *** Current preferred foreground service: " + mForegroundCurrent
+                    + " (UID:" + mForegroundCurrentUid + ")");
+            pw.println("    *** Current preferred payment service: "
+                    + mPaymentDefaults.currentPreferred + "("
+                    + getUserName(mPaymentDefaults.mUserHandle) + ")");
+            pw.println("        Next tap default: " + mNextTapDefault
+                    + " (" + getUserName(UserHandle.of(mNextTapDefaultUserId)) + ")");
+            pw.println("        Default for foreground app (UID: " + mForegroundUid
+                    + "): " + mForegroundRequested);
+            pw.println("        Default in payment settings: " + mPaymentDefaults.settingsDefault
+                    + "(" + getUserName(mPaymentDefaults.mUserHandle) + ")");
+            pw.println("        Payment settings allows override: "
+                    + mPaymentDefaults.preferForeground);
+            pw.println("");
+        }
     }
 
     private String getUserName(UserHandle uh) {
@@ -805,24 +768,29 @@ public class PreferredServices implements com.android.nfc.ForegroundUtils.Callba
      * field, mark it as reserved.
      */
     void dumpDebug(ProtoOutputStream proto) {
-        if (mForegroundCurrent != null) {
-            mForegroundCurrent.dumpDebug(proto, PreferredServicesProto.FOREGROUND_CURRENT);
+        synchronized (mLock) {
+            if (mForegroundCurrent != null) {
+                Utils.dumpDebugComponentName(
+                        mForegroundCurrent, proto, PreferredServicesProto.FOREGROUND_CURRENT);
+            }
+            if (mPaymentDefaults.currentPreferred != null) {
+                mPaymentDefaults.currentPreferred.dumpDebug(proto,
+                        PreferredServicesProto.FOREGROUND_CURRENT);
+            }
+            if (mNextTapDefault != null) {
+                mNextTapDefault.dumpDebug(proto, PreferredServicesProto.NEXT_TAP_DEFAULT);
+            }
+            proto.write(PreferredServicesProto.FOREGROUND_UID, mForegroundUid);
+            if (mForegroundRequested != null) {
+                Utils.dumpDebugComponentName(
+                        mForegroundRequested, proto, PreferredServicesProto.FOREGROUND_REQUESTED);
+            }
+            if (mPaymentDefaults.settingsDefault != null) {
+                mPaymentDefaults.settingsDefault.dumpDebug(proto,
+                        PreferredServicesProto.SETTINGS_DEFAULT);
+            }
+            proto.write(PreferredServicesProto.PREFER_FOREGROUND,
+                    mPaymentDefaults.preferForeground);
         }
-        if (mPaymentDefaults.currentPreferred != null) {
-            mPaymentDefaults.currentPreferred.dumpDebug(
-                    proto, PreferredServicesProto.FOREGROUND_CURRENT);
-        }
-        if (mNextTapDefault != null) {
-            mNextTapDefault.dumpDebug(proto, PreferredServicesProto.NEXT_TAP_DEFAULT);
-        }
-        proto.write(PreferredServicesProto.FOREGROUND_UID, mForegroundUid);
-        if (mForegroundRequested != null) {
-            mForegroundRequested.dumpDebug(proto, PreferredServicesProto.FOREGROUND_REQUESTED);
-        }
-        if (mPaymentDefaults.settingsDefault != null) {
-            mPaymentDefaults.settingsDefault.dumpDebug(
-                    proto, PreferredServicesProto.SETTINGS_DEFAULT);
-        }
-        proto.write(PreferredServicesProto.PREFER_FOREGROUND, mPaymentDefaults.preferForeground);
     }
 }

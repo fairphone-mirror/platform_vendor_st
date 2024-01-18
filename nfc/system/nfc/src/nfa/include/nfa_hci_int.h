@@ -24,7 +24,12 @@
 #ifndef NFA_HCI_INT_H
 #define NFA_HCI_INT_H
 
+#include <cstdint>
 #include <string>
+#ifdef ST21NFC
+#include <pthread.h>
+#endif
+
 #include "nfa_ee_api.h"
 #include "nfa_hci_api.h"
 #include "nfa_sys.h"
@@ -388,19 +393,19 @@ typedef struct {
   /* active host in the host network */
   uint8_t active_host[NFA_HCI_MAX_HOST_IN_NETWORK];
   uint8_t reset_host[NFA_HCI_MAX_HOST_IN_NETWORK]; /* List of host reseting */
-  bool b_low_power_mode;    /* Host controller in low power mode */
+  bool b_low_power_mode;  /* Host controller in low power mode */
   bool b_hci_new_sessionId; /* Command sent to set a new session Id */
-  bool b_hci_netwk_reset;   /* Command sent to reset HCI Network */
-  bool w4_hci_netwk_init;   /* Wait for other host in network to initialize */
-  TIMER_LIST_ENT timer; /* Timer to avoid indefinitely waiting for response */
-  uint8_t conn_id;      /* Connection ID */
-  uint8_t buff_size;    /* Connection buffer size */
-  bool nv_read_cmplt;   /* NV Read completed */
-  bool nv_write_needed; /* Something changed - NV write is needed */
-  bool assembling;      /* Set true if in process of assembling a message  */
-  bool assembly_failed; /* Set true if Insufficient buffer to Reassemble
-                           incoming message */
-  bool w4_rsp_evt;      /* Application command sent on HCP Event */
+  bool b_hci_netwk_reset; /* Command sent to reset HCI Network */
+  bool w4_hci_netwk_init; /* Wait for other host in network to initialize */
+  TIMER_LIST_ENT timer;   /* Timer to avoid indefinitely waiting for response */
+  uint8_t conn_id;        /* Connection ID */
+  uint8_t buff_size;      /* Connection buffer size */
+  bool nv_read_cmplt;     /* NV Read completed */
+  bool nv_write_needed;   /* Something changed - NV write is needed */
+  bool assembling;        /* Set true if in process of assembling a message  */
+  bool assembly_failed;   /* Set true if Insufficient buffer to Reassemble
+                             incoming message */
+  bool w4_rsp_evt;        /* Application command sent on HCP Event */
   tNFA_HANDLE
       app_in_use; /* Index of the application that is waiting for response */
   uint8_t local_gate_in_use;  /* Local gate currently working with */
@@ -454,13 +459,18 @@ typedef struct {
 
 /* NFA HCI control block */
 extern tNFA_HCI_CB nfa_hci_cb;
+#ifdef ST21NFC
+/* Mutex to protect nfa_hci_cb.hci_state change */
+extern pthread_mutex_t nfa_hci_mutex;
+#endif
+
 
 /*****************************************************************************
 **  External functions
 *****************************************************************************/
 
 /* Functions in nfa_hci_main.c
- */
+*/
 extern void nfa_hci_init(void);
 extern void nfa_hci_proc_nfcc_power_mode(uint8_t nfcc_power_mode);
 extern void nfa_hci_dh_startup_complete(void);
@@ -470,17 +480,18 @@ extern void nfa_hci_restore_default_config(uint8_t* p_session_id);
 extern void nfa_hci_enable_one_nfcee(void);
 
 /* Action functions in nfa_hci_act.c
- */
+*/
 extern void nfa_hci_check_pending_api_requests(void);
 extern void nfa_hci_check_api_requests(void);
-extern void nfa_hci_handle_admin_gate_cmd(uint8_t* p_data);
+extern void nfa_hci_handle_admin_gate_cmd(uint8_t* p_data, uint16_t data_len);
 extern void nfa_hci_handle_admin_gate_rsp(uint8_t* p_data, uint8_t data_len);
 #ifdef ST21NFC
 extern void nfa_hci_handle_admin_gate_evt(uint8_t* p_data, uint8_t length);
 #else
 extern void nfa_hci_handle_admin_gate_evt();
 #endif
-extern void nfa_hci_handle_link_mgm_gate_cmd(uint8_t* p_data);
+extern void nfa_hci_handle_link_mgm_gate_cmd(uint8_t* p_data,
+                                             uint16_t data_len);
 extern void nfa_hci_handle_dyn_pipe_pkt(uint8_t pipe, uint8_t* p_data,
                                         uint16_t data_len);
 extern void nfa_hci_handle_pipe_open_close_cmd(tNFA_HCI_DYN_PIPE* p_pipe);
@@ -488,7 +499,7 @@ extern void nfa_hci_api_dealloc_gate(tNFA_HCI_EVENT_DATA* p_evt_data);
 extern void nfa_hci_api_deregister(tNFA_HCI_EVENT_DATA* p_evt_data);
 
 /* Utility functions in nfa_hci_utils.c
- */
+*/
 extern tNFA_HCI_DYN_GATE* nfa_hciu_alloc_gate(uint8_t gate_id,
                                               tNFA_HANDLE app_handle);
 extern tNFA_HCI_DYN_GATE* nfa_hciu_find_gate_by_gid(uint8_t gate_id);

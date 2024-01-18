@@ -374,7 +374,7 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
   /* main loop */
   while (true) {
     event = GKI_wait(0xFFFF, 0);
-    if (event == EVENT_MASK(GKI_SHUTDOWN_EVT)) {
+    if (event & EVENT_MASK(GKI_SHUTDOWN_EVT)) {
       break;
     }
     /* Handle NFC_TASK_EVT_TRANSPORT_READY from NFC HAL */
@@ -386,14 +386,16 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
       nfc_set_state(NFC_STATE_CORE_INIT);
 
       /* Reset NCI configurations base on NAME_NCI_RESET_TYPE setting */
-      if (nfc_nci_reset_type == 0x02) {
+      if (nfc_nci_reset_type == 0x02 || nfc_nci_reset_keep_cfg_enabled) {
         /* 0x02, keep configurations. */
         nci_snd_core_reset(NCI_RESET_TYPE_KEEP_CFG);
         nfc_nci_reset_keep_cfg_enabled = true;
       } else if (nfc_nci_reset_type == 0x01 &&
                  !nfc_nci_reset_keep_cfg_enabled) {
         /* 0x01, reset configurations only once every boot. */
-        nci_snd_core_reset(NCI_RESET_TYPE_KEEP_CFG);
+
+        nci_snd_core_reset(NCI_RESET_TYPE_RESET_CFG);
+
         nfc_nci_reset_keep_cfg_enabled = true;
       } else {
         /* Default, reset configurations every time*/
@@ -402,8 +404,8 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
       }
     }
 
-    /* Process all incoming NCI messages */
 #ifdef ST21NFC
+    /* Process up to 3 incoming NCI messages */
     if (event & (NFC_MBOX_EVT_MASK | NFC_MBOX_SLOW_EVT_MASK)) {
       int halMsgCntLimit = 3;
       while (((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_ID)) != nullptr) ||
@@ -411,6 +413,7 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
                                               NFC_MBOX_SLOW_ID)) != nullptr))) {
 #else
     if (event & NFC_MBOX_EVT_MASK) {
+      /* Process all incoming NCI messages */
       while ((p_msg = (NFC_HDR*)GKI_read_mbox(NFC_MBOX_ID)) != nullptr) {
 #endif
         free_buf = true;
@@ -418,7 +421,6 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
         /* Determine the input message type. */
         switch (p_msg->event & NFC_EVT_MASK) {
           case BT_EVT_TO_NFC_NCI:
-
             free_buf = nfc_ncif_process_event(p_msg);
             break;
 
@@ -474,6 +476,8 @@ uint32_t nfc_task(__attribute__((unused)) uint32_t arg) {
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; terminated", __func__);
 
+#ifndef ST21NFC
   GKI_exit_task(GKI_get_taskid());
+#endif
   return 0;
 }

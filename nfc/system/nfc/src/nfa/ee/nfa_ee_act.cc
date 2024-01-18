@@ -23,9 +23,19 @@
  ******************************************************************************/
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#ifndef VENDOR_BUILD_FOR_FACTORY
+#ifdef ST21NFC
+#include <statslog_nfc_st.h>
+#else // ST21NFC
+#include <statslog_nfc.h>
+#endif // ST21NFC
+#endif
 #include <string.h>
 
 #include "include/debug_lmrt.h"
+#ifndef VENDOR_BUILD_FOR_FACTORY
+#include "metrics.h"
+#endif
 #include "nfa_api.h"
 #include "nfa_dm_int.h"
 #include "nfa_ee_int.h"
@@ -34,11 +44,6 @@
 #include "nfc_config.h"
 #endif
 #include "nfc_int.h"
-
-#ifndef VENDOR_BUILD_FOR_FACTORY
-#include <statslog.h>
-#include "metrics.h"
-#endif
 
 using android::base::StringPrintf;
 
@@ -336,11 +341,6 @@ static uint16_t nfa_ee_total_lmrt_size(void) {
     }
   }
 
-#ifdef ST21NFC
-  p_cb = &nfa_ee_cb.ecb[NFA_EE_EMPTY_AID_ECB];
-  lmrt_size += p_cb->size_aid;
-#endif
-
   return lmrt_size;
 }
 
@@ -374,6 +374,7 @@ void NFA_SetBlockingBit(bool block) {
   }
 }
 #endif
+
 static void nfa_ee_add_tech_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
                                          uint8_t* p, uint8_t* ps,
                                          int* p_cur_offset) {
@@ -443,9 +444,15 @@ static void nfa_ee_add_tech_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
   *ps = num_tlv;
 }
 
+#ifndef ST21NFC
+static void nfa_ee_add_proto_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
+                                          uint8_t* p, uint8_t* ps,
+                                          int* p_cur_offset) {
+#else
 static void nfa_ee_add_proto_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
                                           uint8_t* p, uint8_t* ps,
                                           int* p_cur_offset, int* p_max_len) {
+#endif
   uint8_t num_tlv = *ps;
 #ifdef ST21NFC
   bool isoDepRoutingDh = false;
@@ -565,14 +572,48 @@ static void nfa_ee_add_proto_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
 #endif
 }
 
+/*******************************************************************************
+**
+** Function         nfa_ee_add_aid_route_to_ecb
+**
+** Description      Adds AIDs corresponding to ecb into listen mode routing
+**                  table(LMRT) buffer. Empty AID needs to be pushed as last
+**                  entry in LMRT. If Empty AID is part of any of the ecb,
+**                  its index is stored in tNFA_EE_EMPTY_AID_ECB structure.
+**                  If addEmptyAidRoute is set to true, only empty AID will
+**                  be added into LMRT buffer
+**
+** Returns          void
+**
+*******************************************************************************/
 static void nfa_ee_add_aid_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
                                         uint8_t* p, uint8_t* ps,
-                                        int* p_cur_offset, int* p_max_len) {
+                                        int* p_cur_offset, int* p_max_len,
+                                        tNFA_EE_EMPTY_AID_ECB& empty_aid_ecb) {
   uint8_t num_tlv = *ps;
+
   /* add the AID routing */
   if (p_cb->aid_entries) {
     int start_offset = 0;
-    for (int xx = 0; xx < p_cb->aid_entries; xx++) {
+    int xx = 0;
+    if (empty_aid_ecb.addEmptyAidRoute && empty_aid_ecb.index != -1) {
+      xx = empty_aid_ecb.index;
+      start_offset = empty_aid_ecb.offset;
+    }
+    for (; xx < p_cb->aid_entries; xx++) {
+      /*
+       * If addEmptyAidRoute is false and aid is empty AID don't add to the
+       * LMRT buffer. Instead update the empty aid ecb and index, which will
+       * be used later to add empty add at the end of the routing table
+       */
+      if (p_cb->aid_len[xx] == NFA_EMPTY_AID_TLV_LEN &&
+          !empty_aid_ecb.addEmptyAidRoute) {
+        empty_aid_ecb.p_cb = p_cb;
+        empty_aid_ecb.index = xx;
+        empty_aid_ecb.offset = start_offset;
+        start_offset += p_cb->aid_len[xx];
+        continue;
+      }
       /* remember the beginning of this AID routing entry, just in case we
        * need to put it in next command */
       uint8_t route_qual = 0;
@@ -611,6 +652,11 @@ static void nfa_ee_add_aid_route_to_ecb(tNFA_EE_ECB* p_cb, uint8_t* pp,
         /* add the new entry */
         *ps = num_tlv;
         *p_cur_offset += new_size;
+      }
+
+      if (empty_aid_ecb.addEmptyAidRoute) {
+        // Break the loop after adding Empty AID
+        break;
       }
     }
     DLOG_IF(INFO, nfc_debug_enabled)
@@ -819,8 +865,8 @@ tNFA_EE_ECB* nfa_ee_find_aid_offset(uint8_t aid_len, uint8_t* p_aid,
                                     int* p_offset, int* p_entry) {
   int xx, yy, aid_len_offset, offset;
   tNFA_EE_ECB *p_ret = nullptr, *p_ecb;
-  /* NFA_EE_CB_4_DH + Empty aid ECB */
-  p_ecb = &nfa_ee_cb.ecb[NFA_EE_CB_4_DH + 1];
+
+  p_ecb = &nfa_ee_cb.ecb[NFA_EE_CB_4_DH];
   aid_len_offset = 1; /* skip the tag */
   for (yy = 0; yy <= nfa_ee_cb.cur_ee; yy++) {
     if (p_ecb->aid_entries) {
@@ -875,7 +921,7 @@ tNFA_EE_ECB* nfa_ee_find_sys_code_offset(uint16_t sys_code, int* p_offset,
 #ifdef ST21NFC
         if (offset >=
             (NFA_EE_MAX_SYSTEM_CODE_ENTRIES * NFA_EE_SYSTEM_CODE_LEN)) {
-          LOG(ERROR) << StringPrintf("%s; offset higer than 4", __func__);
+          LOG(ERROR) << StringPrintf("%s; offset higher than 4", __func__);
           return nullptr;
         }
 #endif
@@ -1107,6 +1153,9 @@ void nfa_ee_api_mode_set(tNFA_EE_MSG* p_data) {
     if (p_cb->conn_st == NFA_EE_CONN_ST_CONN) {
       p_cb->conn_st = NFA_EE_CONN_ST_DISC;
       NFC_ConnClose(p_cb->conn_id);
+#ifdef ST21NFC
+      usleep(50*1000);
+#endif
     }
   }
   /* report the NFA_EE_MODE_SET_EVT status on the response from NFCC */
@@ -1189,7 +1238,6 @@ void nfa_ee_api_set_tech_cfg(tNFA_EE_MSG* p_data) {
        * configured */
       nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(p_cb);
     }
-
     nfa_ee_start_timer();
   }
   nfa_ee_report_event(p_cb->p_ee_cback, NFA_EE_SET_TECH_CFG_EVT, &evt_data);
@@ -1320,7 +1368,6 @@ void nfa_ee_api_set_proto_cfg(tNFA_EE_MSG* p_data) {
        * configured */
       nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(p_cb);
     }
-
     nfa_ee_start_timer();
   }
   nfa_ee_report_event(p_cb->p_ee_cback, NFA_EE_SET_PROTO_CFG_EVT, &evt_data);
@@ -1469,6 +1516,20 @@ void nfa_ee_api_add_aid(tNFA_EE_MSG* p_data) {
     /* mark AID changed */
     p_cb->ecb_flags |= NFA_EE_ECB_FLAGS_AID;
     nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(p_cb);
+#ifdef ST21NFC
+    // Case default AID is on DH: one ecb for DH and one ecb for default AID
+    // If default AID is DH then mask 0x10 (idx 4 is DH entry in ecb) is not set
+    // If no other type of routing done on DH, then default AID route is not
+    // taken into account
+    for (int i = 0; i < NFA_EE_NUM_ECBS; i++) {
+      if (nfa_ee_cb.ecb[i].nfcee_id == p_cb->nfcee_id) {
+        nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(&nfa_ee_cb.ecb[i]);
+        /* mark AID changed */
+        nfa_ee_cb.ecb[i].ecb_flags |= NFA_EE_ECB_FLAGS_AID;
+        break;
+      }
+    }
+#endif
     nfa_ee_update_route_aid_size(p_cb);
 
     nfa_ee_start_timer();
@@ -1478,8 +1539,8 @@ void nfa_ee_api_add_aid(tNFA_EE_MSG* p_data) {
                       evt_data.status, nfa_ee_cb.ee_cfged);
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (evt_data.status == NFA_STATUS_BUFFER_FULL)
-    android::util::stats_write(android::util::NFC_ERROR_OCCURRED,
-                               (int32_t)AID_OVERFLOW, 0, 0);
+    nfc::stats::stats_write(nfc::stats::NFC_ERROR_OCCURRED,
+                            (int32_t)AID_OVERFLOW, 0, 0);
 #endif
   /* report the status of this operation */
   nfa_ee_report_event(p_cb->p_ee_cback, NFA_EE_ADD_AID_EVT, &evt_data);
@@ -1555,28 +1616,21 @@ void nfa_ee_api_remove_aid(tNFA_EE_MSG* p_data) {
     uint32_t xx;
     tNFA_EE_ECB* p_cb = nfa_ee_cb.ecb;
     for (xx = 0; xx < NFA_EE_MAX_EE_SUPPORTED; xx++, p_cb++) {
-      memset(&p_cb->aid_cfg[0], 0x00, sizeof(p_cb->aid_cfg));
-      memset(&p_cb->aid_len[0], 0x00, max_aid_entries);
-      memset(&p_cb->aid_pwr_cfg[0], 0x00, max_aid_entries);
-      memset(&p_cb->aid_rt_info[0], 0x00, max_aid_entries);
-      p_cb->aid_entries = 0;
+      if (p_cb->aid_entries) {
+        memset(&p_cb->aid_cfg[0], 0x00, sizeof(p_cb->aid_cfg));
+        memset(&p_cb->aid_len[0], 0x00, max_aid_entries);
+        memset(&p_cb->aid_pwr_cfg[0], 0x00, max_aid_entries);
+        memset(&p_cb->aid_rt_info[0], 0x00, max_aid_entries);
+        p_cb->aid_entries = 0;
 
-      p_cb->size_aid = 0;
+        p_cb->size_aid = 0;
 
-      nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(p_cb);
+        nfa_ee_cb.ee_cfged |= nfa_ee_ecb_to_mask(p_cb);
+      }
     }
 
     // Clear content of NFA_EE_CB_4_DH entry
     tNFA_EE_ECB* p_ecb = &nfa_ee_cb.ecb[NFA_EE_CB_4_DH];
-    memset(&p_ecb->aid_cfg[0], 0x00, sizeof(p_ecb->aid_cfg));
-    memset(&p_ecb->aid_len[0], 0x00, max_aid_entries);
-    memset(&p_ecb->aid_pwr_cfg[0], 0x00, max_aid_entries);
-    memset(&p_ecb->aid_rt_info[0], 0x00, max_aid_entries);
-    p_ecb->aid_entries = 0;
-    p_ecb->size_aid = 0;
-
-    // Clear content of NFA_EE_CB_4_DH entry
-    p_ecb = &nfa_ee_cb.ecb[NFA_EE_EMPTY_AID_ECB];
     memset(&p_ecb->aid_cfg[0], 0x00, sizeof(p_ecb->aid_cfg));
     memset(&p_ecb->aid_len[0], 0x00, max_aid_entries);
     memset(&p_ecb->aid_pwr_cfg[0], 0x00, max_aid_entries);
@@ -1963,7 +2017,7 @@ void nfa_ee_api_force_routing(tNFA_EE_MSG* p_data) {
 
 /*******************************************************************************
 **
-** Function         nfa_ee_api_stop_orce_routing
+** Function         nfa_ee_api_stop_force_routing
 **
 ** Description      Stop forcing routing.
 **
@@ -1979,6 +2033,15 @@ void nfa_ee_api_stop_force_routing(__attribute__((unused))
   nfa_ee_cb.forced_routing_on_dh = false;
 }
 
+/*******************************************************************************
+**
+** Function         nfa_ee_api_clear_routing_table
+**
+** Description      As the name indicates
+**
+** Returns          void
+**
+*******************************************************************************/
 void nfa_ee_api_clear_routing_table(tNFA_EE_MSG* p_data) {
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
 
@@ -2475,9 +2538,6 @@ void nfa_ee_nci_nfcee_status_ntf(tNFA_EE_MSG* p_data) {
 #ifdef ST21NFC
   tNFA_EE_ECB* p_cb;
   tNFA_EE_STATUS_NTF status_ntf;
-#ifndef ST21NFC
-  tNFC_NFCEE_STATUS_REVT* p_rsp = p_data->nfcee_status_ntf.p_data;
-#else
   tNFC_NFCEE_STATUS_REVT* p_rsp;
 
   if (p_data == nullptr) {
@@ -2485,7 +2545,6 @@ void nfa_ee_nci_nfcee_status_ntf(tNFA_EE_MSG* p_data) {
     return;
   }
   p_rsp = p_data->nfcee_status_ntf.p_data;
-#endif
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; handle:0x%02x status:%d", __func__, p_rsp->nfcee_id,
                       p_rsp->nfcee_status);
@@ -2586,7 +2645,6 @@ static void nfa_ee_build_discover_req_evt(tNFA_EE_DISCOVER_REQ* p_evt_data) {
         (p_cb->ee_status != NFA_EE_STATUS_ACTIVE)) {
       continue;
     }
-
     p_info->ee_handle = (tNFA_HANDLE)p_cb->nfcee_id | NFA_HANDLE_GROUP_EE;
     p_info->la_protocol = p_cb->la_protocol;
     p_info->lb_protocol = p_cb->lb_protocol;
@@ -2893,8 +2951,10 @@ void nfa_ee_nci_conn(tNFA_EE_MSG* p_data) {
             evt_data.data.len = p_pkt->len;
             evt_data.data.p_buf = (uint8_t*)(p_pkt + 1) + p_pkt->offset;
             event = NFA_EE_DATA_EVT;
-            p_pkt =
-                nullptr; /* so this function does not free this GKI buffer */
+#ifndef ST21NFC
+            p_pkt = nullptr;
+            /* so this function does not free this GKI buffer */
+#endif
           }
         }
         break;
@@ -2938,7 +2998,6 @@ void nfa_ee_nci_action_ntf(tNFA_EE_MSG* p_data) {
 *******************************************************************************/
 void nfa_ee_nci_disc_req_ntf(tNFA_EE_MSG* p_data) {
   tNFC_EE_DISCOVER_REQ_REVT* p_cbk = p_data->disc_req.p_data;
-  tNFA_HANDLE ee_handle;
   tNFA_EE_ECB* p_cb = nullptr;
   uint8_t report_ntf = 0;
   uint8_t xx;
@@ -2951,8 +3010,6 @@ void nfa_ee_nci_disc_req_ntf(tNFA_EE_MSG* p_data) {
                       nfa_ee_cb.cur_ee);
 
   for (xx = 0; xx < p_cbk->num_info; xx++) {
-    ee_handle = NFA_HANDLE_GROUP_EE | p_cbk->info[xx].nfcee_id;
-
     p_cb = nfa_ee_find_ecb(p_cbk->info[xx].nfcee_id);
     if (!p_cb) {
       DLOG_IF(INFO, nfc_debug_enabled)
@@ -3198,9 +3255,9 @@ void nfa_ee_check_set_routing(uint16_t new_size, int* p_max_len, uint8_t* p,
 ** Returns          NFA_STATUS_OK, if ok to continue
 **
 *******************************************************************************/
-void nfa_ee_route_add_one_ecb_by_route_order(tNFA_EE_ECB* p_cb, int rout_type,
-                                             int* p_max_len, bool more,
-                                             uint8_t* ps, int* p_cur_offset) {
+void nfa_ee_route_add_one_ecb_by_route_order(
+    tNFA_EE_ECB* p_cb, int rout_type, int* p_max_len, bool more, uint8_t* ps,
+    int* p_cur_offset, tNFA_EE_EMPTY_AID_ECB& empty_aid_ecb) {
   /* use the first byte of the buffer (ps) to keep the num_tlv */
   uint8_t num_tlv = *ps;
 
@@ -3222,10 +3279,15 @@ void nfa_ee_route_add_one_ecb_by_route_order(tNFA_EE_ECB* p_cb, int rout_type,
                                p_cur_offset);
       pp = ps + 1 + *p_cur_offset;
       p = pp;
+#ifndef ST21NFC
+      nfa_ee_add_proto_route_to_ecb(p_cb, pp, p, ps, p_cur_offset);
+#else
       nfa_ee_add_proto_route_to_ecb(p_cb, pp, p, ps, p_cur_offset, p_max_len);
+#endif
     } break;
     case NCI_ROUTE_ORDER_AID: {
-      nfa_ee_add_aid_route_to_ecb(p_cb, pp, p, ps, p_cur_offset, p_max_len);
+      nfa_ee_add_aid_route_to_ecb(p_cb, pp, p, ps, p_cur_offset, p_max_len,
+                                  empty_aid_ecb);
     } break;
     case NCI_ROUTE_ORDER_SYS_CODE: {
       nfa_ee_add_sys_code_route_to_ecb(p_cb, pp, p, ps, p_cur_offset,
@@ -3405,7 +3467,6 @@ void nfa_ee_lmrt_to_nfcc(__attribute__((unused)) tNFA_EE_MSG* p_data) {
   int max_len;
   tNFA_STATUS status = NFA_STATUS_FAILED;
   int cur_offset;
-  uint8_t max_tlv;
 
   /* update routing table: DH and the activated NFCEEs */
   max_len = (NFC_GetLmrtSize() > NFA_EE_ROUT_BUF_SIZE) ? NFC_GetLmrtSize()
@@ -3442,12 +3503,13 @@ void nfa_ee_lmrt_to_nfcc(__attribute__((unused)) tNFA_EE_MSG* p_data) {
   nfa_ee_cb.ecb[NFA_EE_CB_4_DH].size_dh_added_mask_proto = 0;
 #endif
 
-  max_tlv =
-      (uint8_t)((max_len > NFA_EE_ROUT_MAX_TLV_SIZE) ? NFA_EE_ROUT_MAX_TLV_SIZE
-                                                     : max_len);
   cur_offset = 0;
   /* use the first byte of the buffer (p) to keep the num_tlv */
   *p = 0;
+  tNFA_EE_EMPTY_AID_ECB empty_aid_ecb;
+  memset(&empty_aid_ecb, 0x00, sizeof(tNFA_EE_EMPTY_AID_ECB));
+  empty_aid_ecb.index = -1;
+
   for (int rt = NCI_ROUTE_ORDER_AID; rt <= NCI_ROUTE_ORDER_TECHNOLOGY; rt++) {
     /* add the routing entries for NFCEEs */
     p_cb = &nfa_ee_cb.ecb[0];
@@ -3455,29 +3517,25 @@ void nfa_ee_lmrt_to_nfcc(__attribute__((unused)) tNFA_EE_MSG* p_data) {
     for (xx = 0; (xx < nfa_ee_cb.cur_ee) && check; xx++, p_cb++) {
       if (p_cb->ee_status == NFC_NFCEE_STATUS_ACTIVE) {
         nfa_ee_route_add_one_ecb_by_route_order(p_cb, rt, &max_len, more, p,
-                                                &cur_offset);
+                                                &cur_offset, empty_aid_ecb);
       }
     }
 
     if (rt == NCI_ROUTE_ORDER_TECHNOLOGY) more = false;
     /* add the routing entries for DH */
     nfa_ee_route_add_one_ecb_by_route_order(&nfa_ee_cb.ecb[NFA_EE_CB_4_DH], rt,
-                                            &max_len, more, p, &cur_offset);
+                                            &max_len, more, p, &cur_offset,
+                                            empty_aid_ecb);
 
     if (rt == NCI_ROUTE_ORDER_AID) {
-      p_cb = &nfa_ee_cb.ecb[NFA_EE_EMPTY_AID_ECB];
-#ifdef ST21NFC
-      if ((p_cb->ee_status == NFC_NFCEE_STATUS_ACTIVE) ||
-          (p_cb->nfcee_id == NFC_DH_ID)) {
-#else
-      if (p_cb->ee_status == NFC_NFCEE_STATUS_ACTIVE) {
-#endif
+      if (empty_aid_ecb.p_cb) {
         DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
             "%s; add the routing for Empty Aid on NfceeId 0x%x!!", __func__,
             p_cb->nfcee_id);
-
-        nfa_ee_route_add_one_ecb_by_route_order(p_cb, rt, &max_len, more, p,
-                                                &cur_offset);
+        empty_aid_ecb.addEmptyAidRoute = true;
+        nfa_ee_route_add_one_ecb_by_route_order(empty_aid_ecb.p_cb, rt,
+                                                &max_len, more, p, &cur_offset,
+                                                empty_aid_ecb);
       }
     }
   }

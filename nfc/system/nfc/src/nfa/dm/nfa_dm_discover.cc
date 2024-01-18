@@ -38,7 +38,9 @@
 #include "nfa_rw_int.h"
 
 #include "nfc_int.h"
+#ifdef ST21NFC
 #include "nfc_types.h"
+#endif
 
 using android::base::StringPrintf;
 
@@ -64,6 +66,11 @@ static void nfa_dm_disc_data_cback(uint8_t conn_id, tNFC_CONN_EVT event,
                                    tNFC_CONN* p_data);
 static void nfa_dm_disc_kovio_timeout_cback(TIMER_LIST_ENT* p_tle);
 static void nfa_dm_disc_report_kovio_presence_check(tNFC_STATUS status);
+
+#ifdef ST21NFC
+void nfa_dm_disc_mifare_idle_timeout_cback(TIMER_LIST_ENT* p_tle);
+#endif
+
 
 static std::string nfa_dm_disc_state_2_str(uint8_t state);
 static std::string nfa_dm_disc_event_2_str(uint8_t event);
@@ -107,11 +114,32 @@ static uint8_t nfa_dm_get_rf_discover_config(
     tNFC_DISCOVER_PARAMS disc_params[], uint8_t max_params) {
   uint8_t num_params = 0;
 
+#ifdef ST21NFC
+  int override_tech = 0;
+  if (nfa_dm_cb.flags & NFA_DM_FLAGS_LISTEN_DISABLED) {
+    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s; listen disabled, rm listen from 0x%x", __func__, dm_disc_mask);
+    if (override_enableflag) {
+      if ((override_listentech & NFA_TECHNOLOGY_MASK_A) == 0) {
+        override_tech |= NFA_DM_DISC_MASK_LA_T1T | NFA_DM_DISC_MASK_LA_T2T |
+                         NFA_DM_DISC_MASK_LA_ISO_DEP;
+      }
+      if ((override_listentech & NFA_TECHNOLOGY_MASK_B) == 0) {
+        override_tech |= NFA_DM_DISC_MASK_LB_ISO_DEP;
+      }
+      if ((override_listentech & NFA_TECHNOLOGY_MASK_F) == 0) {
+        override_tech |= NFA_DM_DISC_MASK_LF_T3T;
+      }
+    }
+    dm_disc_mask &= (NFA_DM_DISC_MASK_POLL | override_tech);
+  }
+#else
   if (nfa_dm_cb.flags & NFA_DM_FLAGS_LISTEN_DISABLED) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
         "%s; listen disabled, rm listen from 0x%x", __func__, dm_disc_mask);
     dm_disc_mask &= NFA_DM_DISC_MASK_POLL;
   }
+#endif
   if (nfa_dm_is_p2p_paused()) {
     dm_disc_mask &= ~NFA_DM_DISC_MASK_NFC_DEP;
   }
@@ -350,13 +378,13 @@ static tNFA_STATUS nfa_dm_set_rf_listen_mode_config(
 
   /* for Listen B */
 
-  UINT8_TO_STREAM(p, NFC_PMID_LB_SENSB_INFO);
-  UINT8_TO_STREAM(p, NCI_PARAM_LEN_LB_SENSB_INFO);
-  if (tech_proto_mask & NFA_DM_DISC_MASK_LB_ISO_DEP) {
-    UINT8_TO_STREAM(p, NCI_LISTEN_PROTOCOL_ISO_DEP);
-  } else {
-    UINT8_TO_STREAM(p, 0x00);
-  }
+    UINT8_TO_STREAM(p, NFC_PMID_LB_SENSB_INFO);
+    UINT8_TO_STREAM(p, NCI_PARAM_LEN_LB_SENSB_INFO);
+    if (tech_proto_mask & NFA_DM_DISC_MASK_LB_ISO_DEP) {
+      UINT8_TO_STREAM(p, NCI_LISTEN_PROTOCOL_ISO_DEP);
+    } else {
+      UINT8_TO_STREAM(p, 0x00);
+    }
 
   /* for Listen F */
   /* NFCC can support NFC-DEP and T3T listening based on NFCID routing
@@ -996,8 +1024,8 @@ void nfa_dm_start_rf_discover(void) {
           listen_mask |= (nfa_dm_cb.disc_cb.entry[xx].requested_disc_mask &
                           NFA_DM_DISC_MASK_LA_ISO_DEP);
           /* host can listen NFC-DEP based on protocol routing */
-          listen_mask |= (nfa_dm_cb.disc_cb.entry[xx].requested_disc_mask &
-                          NFA_DM_DISC_MASK_LA_NFC_DEP);
+           listen_mask |= (nfa_dm_cb.disc_cb.entry[xx].requested_disc_mask &
+                            NFA_DM_DISC_MASK_LA_NFC_DEP);
           if (NFC_GetNCIVersion() == NCI_VERSION_2_0) {
             listen_mask |= (nfa_dm_cb.disc_cb.entry[xx].requested_disc_mask &
                             NFA_DM_DISC_MASK_LACM_NFC_DEP);
@@ -1083,7 +1111,6 @@ void nfa_dm_start_rf_discover(void) {
     if (dm_disc_mask & NFA_DM_DISC_MASK_NFC_DEP) {
       nfa_p2p_set_config(dm_disc_mask);
     }
-
     if (NFC_GetNCIVersion() == NCI_VERSION_1_0) {
       if (dm_disc_mask &
           (NFA_DM_DISC_MASK_PF_NFC_DEP | NFA_DM_DISC_MASK_PF_T3T)) {
@@ -1431,6 +1458,12 @@ static tNFA_STATUS nfa_dm_disc_notify_activation(tNFC_DISCOVER* p_data) {
       }
     }
 
+#ifdef ST21NFC
+    if (nfa_rw_cb.mifare_pres_check_status == NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+      return (NFA_STATUS_OK);
+    }
+#endif
+
     if (nfa_dm_cb.disc_cb.entry[xx].p_disc_cback)
       (*(nfa_dm_cb.disc_cb.entry[xx].p_disc_cback))(
           NFA_DM_RF_DISC_ACTIVATED_EVT, p_data);
@@ -1680,6 +1713,11 @@ bool nfa_dm_is_p2p_paused(void) {
 **
 *******************************************************************************/
 static void nfa_dm_disc_end_sleep_wakeup(tNFC_STATUS status) {
+
+#ifdef ST21NFC
+bool isMifarePresCheckIdleStart = false;
+#endif
+
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
 
   if ((nfa_dm_cb.disc_cb.activated_protocol == NFC_PROTOCOL_KOVIO) &&
@@ -1691,8 +1729,41 @@ static void nfa_dm_disc_end_sleep_wakeup(tNFC_STATUS status) {
   if (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_CHECKING) {
     nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_CHECKING;
 
+#ifdef ST21NFC
+    if (nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_MIFARE) {
+      if (nfa_rw_cb.mifare_pres_check_status ==
+          NFA_RW_MIFARE_PRES_CHECK_START) {
+        if (status == NFA_STATUS_FAILED) {
+          DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s; Mifare 1rst presence check failed, try Idle method",
+              __func__);
+          nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_IDLE;
+          isMifarePresCheckIdleStart = true;
+        } else {
+          nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_NORMAL;
+        }
+      } else if (nfa_rw_cb.mifare_pres_check_status ==
+                 NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+        //Deactivate does not need to be sent from here
+        nfa_dm_cb.disc_cb.deact_pending = false;
+      }
+    }
+
+    if (!isMifarePresCheckIdleStart) {
+      /* notify RW module that sleep wakeup is finished */
+      nfa_rw_handle_sleep_wakeup_rsp(status);
+    } else {
+      nfa_dm_cb.disc_cb.deact_pending = true;
+      nfa_dm_cb.disc_cb.pending_deact_type = NFA_DEACTIVATE_TYPE_IDLE;
+      nfa_dm_cb.disc_cb.mifare_pc_tle.p_cback =
+          (TIMER_CBACK*)nfa_dm_disc_mifare_idle_timeout_cback;
+      nfa_sys_start_timer(&nfa_dm_cb.disc_cb.mifare_pc_tle, 0,
+                          NFA_DM_DISC_TIMEOUT_MIFARE_IDLE_PRESENCE_CHECK);
+    }
+#else
     /* notify RW module that sleep wakeup is finished */
     nfa_rw_handle_sleep_wakeup_rsp(status);
+#endif
 
     if (nfa_dm_cb.disc_cb.deact_pending) {
       nfa_dm_cb.disc_cb.deact_pending = false;
@@ -1740,6 +1811,31 @@ static void nfa_dm_disc_kovio_timeout_cback(__attribute__((unused))
     nfa_dm_disc_notify_deactivation(NFA_DM_RF_DEACTIVATE_NTF, &nfc_discover);
   }
 }
+
+#ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         nfa_dm_disc_mifare_idle_timeout_cback
+**
+** Description      Timeout for Kovio bar code tag presence check
+**
+** Returns          void
+**
+*******************************************************************************/
+void nfa_dm_disc_mifare_idle_timeout_cback(__attribute__((unused))
+                                                  TIMER_LIST_ENT* p_tle) {
+  tNFA_CONN_EVT_DATA evt_data;
+  DLOG_IF(INFO, nfc_debug_enabled) << __func__;
+
+  nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_NONE;
+
+  evt_data.deactivated.type = NFA_DEACTIVATE_TYPE_DISCOVERY;
+  /* notify deactivation to upper layer */
+  nfa_dm_conn_cback_event_notify(NFA_DEACTIVATED_EVT, &evt_data);
+
+  nfa_dm_disc_end_sleep_wakeup(NFA_STATUS_FAILED);
+}
+#endif
 
 /*******************************************************************************
 **
@@ -2079,6 +2175,12 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
       /* if deactivate CMD was not sent to NFCC */
       if (!(nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_W4_RSP)) {
         nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_RSP;
+#ifdef ST21NFC
+        if (nfa_rw_cb.mifare_pres_check_status ==
+            NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+          nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_CHECKING;
+        }
+#endif
         NFC_Deactivate(p_data->deactivate_type);
       }
       break;
@@ -2120,6 +2222,16 @@ static void nfa_dm_disc_sm_discovery(tNFA_DM_RF_DISC_SM_EVENT event,
         /* it's race condition. DH has to wait for deactivation NTF */
         nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_W4_NTF;
       } else {
+#ifdef ST21NFC
+        if (nfa_rw_cb.mifare_pres_check_status ==
+            NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+          nfa_dm_disc_end_sleep_wakeup(NFA_STATUS_OK);
+          nfa_dm_disc_notify_activation(&(p_data->nfc_discover));
+          nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.mifare_pc_tle);
+          nfa_dm_disc_new_state(NFA_DM_RFST_POLL_ACTIVE);
+          break;
+        }
+#endif
         if (p_data->nfc_discover.activate.intf_param.type ==
             NFC_INTERFACE_EE_DIRECT_RF) {
           nfa_dm_disc_new_state(NFA_DM_RFST_LISTEN_ACTIVE);
@@ -2316,6 +2428,22 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
       }
       break;
     case NFA_DM_RF_DEACTIVATE_CMD:
+#ifdef ST21NFC
+      // WA for cases when INTF_ERROR_NTF is not received from FW if tag is
+      // currently under reslecting
+      if ((p_data->deactivate_type == NFA_DEACTIVATE_TYPE_IDLE) &&
+          (old_sleep_wakeup_flag) &&
+          (nfa_rw_cb.mifare_pres_check_status != NFA_RW_MIFARE_PRES_CHECK_IDLE)) {
+        nfa_dm_cb.disc_cb.disc_flags &= ~NFA_DM_DISC_FLAGS_CHECKING;
+        old_sleep_wakeup_flag = false;
+      }
+
+      if (nfa_rw_cb.mifare_pres_check_status == NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+        sleep_wakeup_event = false;
+        nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_CHECKING;
+        old_sleep_wakeup_flag = false;
+      }
+#endif
       if (old_sleep_wakeup_flag) {
         nfa_dm_cb.disc_cb.deact_pending = true;
         nfa_dm_cb.disc_cb.pending_deact_type = p_data->deactivate_type;
@@ -2339,6 +2467,7 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
 
     case NFA_DM_CORE_INTF_ERROR_NTF:
       sleep_wakeup_event = true;
+
       if (!old_sleep_wakeup_flag) {
         /* target activation failed, upper layer may deactivate or select again
          */
@@ -2370,7 +2499,9 @@ static void nfa_dm_disc_sm_w4_host_select(tNFA_DM_RF_DISC_SM_EVENT event,
 *******************************************************************************/
 static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
                                        tNFA_DM_RF_DISC_DATA* p_data) {
+#ifdef ST21NFC
   tNFC_STATUS status;
+#endif
   tNFA_DM_DISC_FLAGS old_sleep_wakeup_flag =
       (nfa_dm_cb.disc_cb.disc_flags & NFA_DM_DISC_FLAGS_CHECKING);
   bool sleep_wakeup_event = false;
@@ -2382,7 +2513,21 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
       if (nfa_dm_cb.disc_cb.activated_protocol == NCI_PROTOCOL_MIFARE) {
         nfa_dm_cb.disc_cb.deact_pending = true;
         nfa_dm_cb.disc_cb.pending_deact_type = p_data->deactivate_type;
+#ifdef ST21NFC
+        if (nfa_rw_cb.mifare_pres_check_status ==
+            NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+          sleep_wakeup_event = false;
+        nfa_dm_cb.disc_cb.deact_pending = false;
+          nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_CHECKING;
+        }
         status = nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+        if (status != NFA_STATUS_OK) {
+          LOG(ERROR) << StringPrintf(
+              "%s; Error calling nfa_dm_send_deactivate_cmd()", __func__);
+        }
+#else
+        nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+#endif
         break;
       }
 
@@ -2392,7 +2537,15 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
         nfa_dm_cb.disc_cb.deact_pending = true;
         nfa_dm_cb.disc_cb.pending_deact_type = p_data->deactivate_type;
       } else {
+#ifdef ST21NFC
         status = nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+        if (status != NFA_STATUS_OK) {
+          LOG(ERROR) << StringPrintf(
+              "%s; Error calling nfa_dm_send_deactivate_cmd()", __func__);
+        }
+#else
+        nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+#endif
       }
 
       break;
@@ -2450,14 +2603,15 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
         nfa_dm_disc_notify_deactivation(NFA_DM_RF_DEACTIVATE_NTF,
                                         &(p_data->nfc_discover));
       }
-
       if ((p_data->nfc_discover.deactivate.type == NFC_DEACTIVATE_TYPE_SLEEP) ||
           (p_data->nfc_discover.deactivate.type ==
            NFC_DEACTIVATE_TYPE_SLEEP_AF)) {
         if (p_data->nfc_discover.deactivate.reason !=
             NFC_DEACTIVATE_REASON_DH_REQ_FAILED) {
+#ifdef ST21NFC
           /* count for number of times deactivate cmd sent */
           nfa_dm_cb.deactivate_cmd_retry_count = 0;
+#endif
           nfa_dm_disc_new_state(NFA_DM_RFST_W4_HOST_SELECT);
         }
         if (old_sleep_wakeup_flag) {
@@ -2499,9 +2653,6 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
                 (!nfa_dm_cb.disc_cb.deact_pending)) {
               nfa_dm_send_deactivate_cmd(NFA_DEACTIVATE_TYPE_DISCOVERY);
             }
-#ifndef ST21NFC
-            nfa_dm_cb.deactivate_cmd_retry_count = 0;
-#endif
           } else {
             nfa_dm_cb.deactivate_cmd_retry_count++;
             nfa_dm_send_deactivate_cmd(p_data->nfc_discover.deactivate.type);
@@ -2524,8 +2675,20 @@ static void nfa_dm_disc_sm_poll_active(tNFA_DM_RF_DISC_SM_EVENT event,
                  NFC_DEACTIVATE_TYPE_IDLE) {
         nfa_dm_disc_new_state(NFA_DM_RFST_IDLE);
         nfa_dm_start_rf_discover();
+#ifdef ST21NFC
+        if (nfa_rw_cb.mifare_pres_check_status ==
+            NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+          old_sleep_wakeup_flag = false;
+        }
+#endif
       } else if (p_data->nfc_discover.deactivate.type ==
+#ifdef ST21NFC
+                     NFC_DEACTIVATE_TYPE_DISCOVERY ||
+                 p_data->nfc_discover.deactivate.type ==
+                     NFC_DEACTIVATE_TYPE_LPTD) {
+#else
                  NFC_DEACTIVATE_TYPE_DISCOVERY) {
+#endif
         nfa_dm_disc_new_state(NFA_DM_RFST_DISCOVERY);
         /* if deactivation type is discovery and comes after 3 tentatives of
          * unsuccessful deactivation to sleep then reset the counter and  notify
@@ -2746,6 +2909,7 @@ static void nfa_dm_disc_sm_listen_sleep(tNFA_DM_RF_DISC_SM_EVENT event,
       nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.tle);
 #else
       nfa_dm_send_deactivate_cmd(p_data->deactivate_type);
+
       /* if deactivate type is not discovery then NFCC will not sent
        * deactivation NTF */
       if (p_data->deactivate_type != NFA_DEACTIVATE_TYPE_DISCOVERY) {
@@ -3116,11 +3280,27 @@ tNFA_STATUS nfa_dm_rf_deactivate(tNFA_DEACTIVATE_TYPE deactivate_type) {
       << StringPrintf("%s; deactivate_type:0x%X", __func__, deactivate_type);
 
   if (deactivate_type == NFA_DEACTIVATE_TYPE_SLEEP) {
+#ifdef ST21NFC
+    if (nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_NFC_DEP) {
+      deactivate_type = NFC_DEACTIVATE_TYPE_SLEEP_AF;
+    } else if (nfa_rw_cb.mifare_pres_check_status ==
+               NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+      nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_NONE;
+    } else {
+      deactivate_type = NFC_DEACTIVATE_TYPE_SLEEP;
+    }
+#else
     if (nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_NFC_DEP)
       deactivate_type = NFC_DEACTIVATE_TYPE_SLEEP_AF;
     else
       deactivate_type = NFC_DEACTIVATE_TYPE_SLEEP;
+#endif
   }
+#ifdef ST21NFC
+  if (deactivate_type == NFA_DEACTIVATE_TYPE_LPTD) {
+    deactivate_type = NFC_DEACTIVATE_TYPE_LPTD;
+  }
+#endif
 
   if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_IDLE) {
     return NFA_STATUS_FAILED;
@@ -3480,7 +3660,6 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
   }
 
   if (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_DISCOVERY) {
-    uint8_t rf_disc_id = 0xFF;
     uint8_t type = 0xFF;
     uint8_t protocol = 0xFF;
     uint8_t tech_mode = 0xFF;
@@ -3489,7 +3668,7 @@ bool nfa_dm_p2p_prio_logic(uint8_t event, uint8_t* p, uint8_t event_type) {
         << StringPrintf("%s; P2P_Prio_Logic", __func__);
 
     if (event == NCI_MSG_RF_INTF_ACTIVATED) {
-      rf_disc_id = *p++;
+      p++;  // rf_disc_id = *p++;
       type = *p++;
       protocol = *p++;
       tech_mode = *p++;
@@ -3724,6 +3903,15 @@ void nfa_dm_p2p_prio_logic_cleanup() {
 }
 
 #ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         NFA_SetReconnectState
+**
+** Description
+**
+** Returns          void
+**
+*******************************************************************************/
 void NFA_SetReconnectState(bool flag) {
   reconnect_in_progress = flag;
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(

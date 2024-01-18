@@ -36,8 +36,8 @@
 
 using android::base::StringPrintf;
 
-const uint16_t llcp_link_rwt[15] = /* RWT = (302us)*2**WT; 302us = 256*16/fc; fc
-                                      = 13.56MHz */
+const uint16_t llcp_link_rwt
+    [15] = /* RWT = (302us)*2**WT; 302us = 256*16/fc; fc = 13.56MHz */
     {
         1,    /* WT=0,     302us */
         1,    /* WT=1,     604us */
@@ -1141,7 +1141,7 @@ static void llcp_link_proc_ui_pdu(uint8_t local_sap, uint8_t remote_sap,
 *******************************************************************************/
 static void llcp_link_proc_agf_pdu(NFC_HDR* p_agf) {
   uint16_t agf_length;
-  uint8_t *p, *p_info, *p_pdu_length;
+  uint8_t *p, *p_info;
   uint16_t pdu_hdr, pdu_length, pdu_num;
   uint8_t dsap, ptype, ssap;
 
@@ -1192,7 +1192,6 @@ static void llcp_link_proc_agf_pdu(NFC_HDR* p_agf) {
 
   while (agf_length >= (LLCP_PDU_HEADER_SIZE + LLCP_PDU_AGF_LEN_SIZE)) {
     /* get length of PDU */
-    p_pdu_length = p;
     BE_STREAM_TO_UINT16(pdu_length, p);
     agf_length -= LLCP_PDU_AGF_LEN_SIZE;
 
@@ -1367,70 +1366,70 @@ static void llcp_link_proc_rx_data(NFC_HDR* p_msg) {
        * while in DEACTIVATING state */
       if (llcp_cb.lcb.link_state != LLCP_LINK_STATE_DEACTIVATING) {
 #endif
-        if (p_msg->len < LLCP_PDU_HEADER_SIZE) {
-          LOG(ERROR) << StringPrintf("%s; Received too small PDU: got %d bytes",
-                                     __func__, p_msg->len);
-          frame_error = true;
-        } else {
-          p = (uint8_t*)(p_msg + 1) + p_msg->offset;
-          BE_STREAM_TO_UINT16(pdu_hdr, p);
+      if (p_msg->len < LLCP_PDU_HEADER_SIZE) {
+        LOG(ERROR) << StringPrintf("%s; Received too small PDU: got %d bytes",
+                                   __func__, p_msg->len);
+        frame_error = true;
+      } else {
+        p = (uint8_t*)(p_msg + 1) + p_msg->offset;
+        BE_STREAM_TO_UINT16(pdu_hdr, p);
 
-          dsap = LLCP_GET_DSAP(pdu_hdr);
-          ptype = (uint8_t)(LLCP_GET_PTYPE(pdu_hdr));
-          ssap = LLCP_GET_SSAP(pdu_hdr);
+        dsap = LLCP_GET_DSAP(pdu_hdr);
+        ptype = (uint8_t)(LLCP_GET_PTYPE(pdu_hdr));
+        ssap = LLCP_GET_SSAP(pdu_hdr);
 
-          /* get length of information per PDU type */
-          if ((ptype == LLCP_PDU_I_TYPE) || (ptype == LLCP_PDU_RR_TYPE) ||
-              (ptype == LLCP_PDU_RNR_TYPE)) {
-            if (p_msg->len >= LLCP_PDU_HEADER_SIZE + LLCP_SEQUENCE_SIZE) {
-              info_length =
-                  p_msg->len - LLCP_PDU_HEADER_SIZE - LLCP_SEQUENCE_SIZE;
-            } else {
-              LOG(ERROR) << StringPrintf(
-                  "%s; Received I/RR/RNR PDU without sequence", __func__);
-              frame_error = true;
-            }
+        /* get length of information per PDU type */
+        if ((ptype == LLCP_PDU_I_TYPE) || (ptype == LLCP_PDU_RR_TYPE) ||
+            (ptype == LLCP_PDU_RNR_TYPE)) {
+          if (p_msg->len >= LLCP_PDU_HEADER_SIZE + LLCP_SEQUENCE_SIZE) {
+            info_length =
+                p_msg->len - LLCP_PDU_HEADER_SIZE - LLCP_SEQUENCE_SIZE;
           } else {
-            info_length = p_msg->len - LLCP_PDU_HEADER_SIZE;
-          }
-
-          /* check if length of information is bigger than link MIU */
-          if ((!frame_error) && (info_length > llcp_cb.lcb.local_link_miu)) {
             LOG(ERROR) << StringPrintf(
-                "%s; Received exceeding MIU (%d): got %d bytes SDU", __func__,
-                llcp_cb.lcb.local_link_miu, info_length);
-
+                "%s; Received I/RR/RNR PDU without sequence", __func__);
             frame_error = true;
+          }
+        } else {
+          info_length = p_msg->len - LLCP_PDU_HEADER_SIZE;
+        }
+
+        /* check if length of information is bigger than link MIU */
+        if ((!frame_error) && (info_length > llcp_cb.lcb.local_link_miu)) {
+          LOG(ERROR) << StringPrintf(
+              "%s; Received exceeding MIU (%d): got %d bytes SDU", __func__,
+              llcp_cb.lcb.local_link_miu, info_length);
+
+          frame_error = true;
 #ifdef ST21NFC
             /* Needed for CTO_TAR_BI_04 */
             if (ptype == LLCP_PDU_I_TYPE) {
               error_flags = LLCP_FRMR_I_ERROR_FLAG;
             }
 #endif
-          } else {
-            DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-                "%s; DSAP:0x%x, PTYPE:%s (0x%x), "
-                "SSAP:0x%x",
-                __func__, dsap, llcp_pdu_type(ptype).c_str(), ptype, ssap);
+        } else {
+          DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s; DSAP:0x%x, PTYPE:%s (0x%x), "
+              "SSAP:0x%x",
+              __func__, dsap, llcp_pdu_type(ptype).c_str(), ptype, ssap);
 
-            if (ptype == LLCP_PDU_SYMM_TYPE) {
-              if (info_length > 0) {
-                LOG(ERROR) << StringPrintf(
-                    "%s; Received extra data (%d bytes) in SYMM PDU", __func__,
-                    info_length);
-                frame_error = true;
-              }
-            } else {
-              /* received other than SYMM */
-              llcp_link_stop_inactivity_timer();
-
-              llcp_link_proc_rx_pdu(dsap, ptype, ssap, p_msg);
-              free_buffer = false;
+          if (ptype == LLCP_PDU_SYMM_TYPE) {
+            if (info_length > 0) {
+              LOG(ERROR) << StringPrintf(
+                  "%s; Received extra data (%d bytes) in SYMM PDU", __func__,
+                  info_length);
+              frame_error = true;
             }
+          } else {
+            /* received other than SYMM */
+            llcp_link_stop_inactivity_timer();
+
+            llcp_link_proc_rx_pdu(dsap, ptype, ssap, p_msg);
+            free_buffer = false;
           }
         }
+      }
 
-        llcp_cb.lcb.symm_state = LLCP_LINK_SYMM_LOCAL_XMIT_NEXT;
+      llcp_cb.lcb.symm_state = LLCP_LINK_SYMM_LOCAL_XMIT_NEXT;
 
 #ifdef ST21NFC
         /* Needed for CTO_TAR_BI_04 */
@@ -1446,8 +1445,8 @@ static void llcp_link_proc_rx_data(NFC_HDR* p_msg) {
           }
         } else {
 #endif
-          /* check if any pending packet */
-          llcp_link_check_send_data();
+      /* check if any pending packet */
+      llcp_link_check_send_data();
 #ifdef ST21NFC
         }
       } /* not LLCP_LINK_STATE_DEACTIVATING */
@@ -1459,7 +1458,6 @@ static void llcp_link_proc_rx_data(NFC_HDR* p_msg) {
       }
 #endif
     }
-
   } else {
     LOG(ERROR) << StringPrintf(
         "%s; Received PDU in state of SYMM_MUST_XMIT_NEXT", __func__);
@@ -1724,17 +1722,15 @@ void llcp_link_connection_cback(__attribute__((unused)) uint8_t conn_id,
       else
       /* NFC Forum CR11 */
 #endif
-        /* responding SYMM while LLCP is deactivated but RF link is not
-         * deactivated yet */
-        llcp_link_send_SYMM();
-      /* release memory for SYMM PDU */
+      /* respoding SYMM while LLCP is deactivated but RF link is not deactivated
+       * yet */
+      llcp_link_send_SYMM();
       GKI_freebuf((NFC_HDR*)p_data->data.p_data);
-
     } else if (llcp_cb.lcb.link_state == LLCP_LINK_STATE_ACTIVATION_FAILED) {
       /* respoding with invalid LLC PDU until initiator deactivates RF link
-       *after LLCP activation was failed,
-       ** so that initiator knows LLCP link activation was failed.
-       */
+      *after LLCP activation was failed,
+      ** so that initiator knows LLCP link activation was failed.
+      */
       llcp_link_send_invalid_pdu();
       GKI_freebuf((NFC_HDR*)p_data->data.p_data);
     } else {

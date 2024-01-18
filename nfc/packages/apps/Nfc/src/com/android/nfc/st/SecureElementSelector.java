@@ -1,9 +1,26 @@
+/*
+ * Copyright (C) 2018 ST Microelectronics S.A.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
 package com.android.nfc.st;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemProperties;
 import android.util.Log;
+
+import com.android.nfc.NfcService;
 import com.android.nfc.dhimpl.NativeNfcStExtensions;
 import com.android.nfc.dhimpl.StNativeNfcManager;
 import java.util.ArrayList;
@@ -103,6 +120,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
     private Object mSyncLock;
     private int mStActiveUicc;
     private int mStActiveeSe;
+    private int mStActiveNdefNfcee;
     private StNativeNfcManager mNativeNfcManager;
     private MyContentProviderUtil mContentProviderUtil;
     // private ConfigUtil.IParser mConfigFileParser;
@@ -395,7 +413,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
                 Log.d(TAG, "init() - persist.st_nfc_ignore_modem_sim1=1");
             }
 
-            mNativeNfcManager.nfceeDiscover();
+            // mNativeNfcManager.nfceeDiscover();
             RefreshSeStatus(true);
 
             if (!st21HasSim2()) {
@@ -498,7 +516,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
         int DesiredUicc = 0;
         String UiccStr = mContentProviderUtil.getUserDesiredUiccString();
         String eSEStr = mContentProviderUtil.getUserDesiredeSEString();
-        Log.d(TAG, "restorePreviousSe() - UiccStr = " + UiccStr + ", eSEStr= " + eSEStr);
+        Log.d(TAG, "restorePreviousSe(enter) - UiccStr = " + UiccStr + ", eSEStr= " + eSEStr);
         if (UiccStr == null && eSEStr == null) {
             // isFirstTime = true;
             DefaultSe = SystemProperties.get("persist.st_nfc_defaut_se");
@@ -554,11 +572,30 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
                         || NfcSimStateObserver.getInstance().isAirplaneModeHidingSimPresence())) {
             onActiveUiccChanged(DesiredUicc, false);
         }
-        if (DesiredeSE != 0x0) {
+
+        if ((DesiredeSE != 0x0) && (mStActiveeSe == 0x00)) {
             mStExtensions.EnableSE(DesiredeSE, true);
             RefreshSeStatus(false);
         }
         // mContentProviderUtil.setAvailableSeList();
+
+        // Check NDEF-NFCEE
+        if (mStExtensions.checkNdefNfceeAvailable() && (mStActiveNdefNfcee == 0x00)) {
+            Log.d(
+                    TAG,
+                    "restorePreviousSe() - NDEF-NFCEE supported, enabling");
+
+            // any se_id except one starting with 0x8x will do
+            ret = mStExtensions.EnableSE(0x10, true);
+            if (ret) {
+                ret = mStExtensions.connectEE();
+                if(!ret){
+                    ret = mStExtensions.EnableSE(0x10, false);
+                }
+            }
+        }
+
+        Log.d(TAG, "restorePreviousSe(exit) ");
 
         return ret;
     }
@@ -598,7 +635,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
 
                 ActSe = getActiveUiccValue();
 
-                // If SeId =0 (OFF), disable all the enabled SEs.
+                // If SeId =0 (OFF), disable all the enabled SIMs.
                 if (SeID == 0) {
                     for (Map.Entry<Integer, String> entry : SeList.entrySet()) {
                         Log.d(
@@ -610,7 +647,8 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
                         if ((entry.getValue().equals(SE_STATE_ACTIVATED))
                                 && (entry.getKey() != 0x82)
                                 && (entry.getKey() != 0x84)
-                                && (entry.getKey() != 0x86)) {
+                                && (entry.getKey() != 0x86)
+                                && (entry.getKey() != 0x10)) {
                             if (false == mStExtensions.EnableSE(entry.getKey(), false)) errors++;
                         }
                     }
@@ -710,6 +748,27 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
 
         int targetSE = mContentProviderUtil.getIdofString(str);
 
+        String statusCurrent = "";
+        if(str.equals(SETTING_STR_ESE)) {
+            statusCurrent = getESeState();
+        } else if(str.equals(SETTING_STR_DHSE)){
+            statusCurrent = getDHSEState();
+        } else if(str.equals(SETTING_STR_SIM1)){
+            statusCurrent = getSim1State();
+        } else if(str.equals(SETTING_STR_SIM2)){
+            statusCurrent = getSim2State();
+        }
+
+        if ((statusCurrent.contains(SE_STATE_ACTIVATED) && enable) ||
+                (statusCurrent.contains(SE_STATE_AVAILABLE) && !enable) ||
+                (statusCurrent.contains(SE_STATE_NOT_AVAILABLE))) {
+            if (DBG)
+                Log.w(TAG, "EnableSecureElement() - SE Id: " + str
+                        + ", requested status: " + enable
+                        + ", current status: " + statusCurrent + ", not applied");
+            return true;
+        }
+
         if (DBG)
             Log.d(
                     TAG,
@@ -767,12 +826,13 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
 
     private void RefreshSeStatus(boolean initial) {
 
-        byte[] nfceeid = new byte[3];
-        byte[] conInfo = new byte[3];
+        byte[] nfceeid = new byte[NfcService.NFA_EE_MAX_EE_SUPPORTED];
+        byte[] conInfo = new byte[NfcService.NFA_EE_MAX_EE_SUPPORTED];
         int eSeId = 0x00;
         mStActiveUicc = 0;
         mStActiveeSe = 0;
-        int num = mStExtensions.getAvailableHciHostList(nfceeid, conInfo);
+        mStActiveNdefNfcee = 0;
+        int num = mStExtensions.getAvailableNfceeList(nfceeid, conInfo);
 
         Log.d(
                 TAG,
@@ -812,6 +872,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
             int i;
             for (i = 0; i < num; i++) {
                 String s = nciStateToString(conInfo[i] & 0xFF);
+
                 if (!NfcSimStateObserver.getInstance().isAirplaneModeHidingSimPresence()) {
                     if (((nfceeid[i] & 0xFF) == 0x81)
                             && (mSim1Presence == NfcSimStateObserver.STATE_ABSENT)) {
@@ -827,12 +888,16 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
                             || ((nfceeid[i] & 0xFF) == 0x84)
                             || ((nfceeid[i] & 0xFF) == 0x86)) {
                         mStActiveeSe = (nfceeid[i] & 0xFF);
-                    } else {
+                    } else if (((nfceeid[i] & 0xFF) == 0x81)
+                            || ((nfceeid[i] & 0xFF) == 0x83)
+                            || ((nfceeid[i] & 0xFF) == 0x85)) {
                         if (mStActiveUicc == 0) {
                             mStActiveUicc = (nfceeid[i] & 0xFF);
                         } else {
                             mStActiveUicc = 0xFF;
                         }
+                    } else if ((nfceeid[i] & 0xFF) == 0x10){
+                        mStActiveNdefNfcee = (nfceeid[i] & 0xFF);
                     }
                 }
             }
@@ -842,7 +907,9 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
                 "RefreshSeStatus() - mStActiveeSe = "
                         + String.format("0x%02X", mStActiveeSe)
                         + " mStActiveUicc = "
-                        + String.format("0x%02X", mStActiveUicc));
+                        + String.format("0x%02X", mStActiveUicc) +
+                        ", mStActiveNdefNfcee = " +
+                        String.format("0x%02X", mStActiveNdefNfcee));
 
         Log.d(
                 TAG,

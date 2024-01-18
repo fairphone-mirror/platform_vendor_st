@@ -311,8 +311,14 @@ void nfa_p2p_llcp_link_cback(uint8_t event, uint8_t reason) {
     if (nfa_p2p_cb.is_initiator) {
       /* notify NFA DM to send Activate Event to applicaiton with status  */
       nfa_dm_notify_activation_status(NFA_STATUS_FAILED, nullptr);
+#ifndef ST21NFC
+    }
+
+    nfa_dm_rf_deactivate(NFA_DEACTIVATE_TYPE_DISCOVERY);
+#else
       nfa_dm_rf_deactivate(NFA_DEACTIVATE_TYPE_DISCOVERY);
     }
+#endif
 
   } else if (event == LLCP_LINK_FIRST_PACKET_RECEIVED_EVT) {
     nfa_dm_act_conn_cback_notify(NFA_LLCP_FIRST_PACKET_RECEIVED_EVT, nullptr);
@@ -370,9 +376,13 @@ void nfa_p2p_llcp_link_cback(uint8_t event, uint8_t reason) {
         } else {
           nfa_dm_rf_deactivate(NFA_DEACTIVATE_TYPE_DISCOVERY);
         }
+#ifndef ST21NFC
+      } else if ((nfa_p2p_cb.is_active_mode) && (reason == LLCP_LINK_TIMEOUT)) {
+#else
       } else if ((nfa_p2p_cb.is_active_mode) &&
                  ((reason == LLCP_LINK_TIMEOUT) ||
                   (reason == LLCP_LINK_REMOTE_INITIATED))) {
+#endif
         /*
         ** target needs to trun off RF in case of receiving invalid
         ** frame from initiator
@@ -485,6 +495,12 @@ void nfa_p2p_init(void) {
   uint8_t xx;
 
   DLOG_IF(INFO, nfc_debug_enabled) << __func__;
+
+#ifndef ST21NFC
+  /* Set initial P2P flag to paused. So that if platform doesn't support P2P,
+   * p2p_prio_logic should be disabled in reader mode */
+  nfa_dm_cb.flags |= NFA_DM_FLAGS_P2P_PAUSED;
+#endif
 
   /* initialize control block */
   memset(&nfa_p2p_cb, 0, sizeof(tNFA_P2P_CB));

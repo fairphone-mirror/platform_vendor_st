@@ -114,6 +114,10 @@ RoutingManager::RoutingManager()
       NfcConfig::getUnsigned(NAME_HOST_LISTEN_TECH_MASK,
                              NFA_TECHNOLOGY_MASK_A | NFA_TECHNOLOGY_MASK_F);
 
+  mOffHostListenTechMask = NfcConfig::getUnsigned(
+      NAME_OFFHOST_LISTEN_TECH_MASK,
+      NFA_TECHNOLOGY_MASK_A | NFA_TECHNOLOGY_MASK_B | NFA_TECHNOLOGY_MASK_F);
+
   memset(&mEeInfo, 0, sizeof(mEeInfo));
   mReceivedEeInfo = false;
   mSeTechMask = 0x00;
@@ -162,7 +166,7 @@ bool RoutingManager::initialize(nfc_jni_native_data* native) {
     LOG(ERROR) << StringPrintf("Failed to configure CE IsoDep technologies");
 
   // Register a wild-card for AIDs routed to the host
-  tNFA_STATUS nfaStat = NFA_CeRegisterAidOnDH(NULL, 0, stackCallback);
+  nfaStat = NFA_CeRegisterAidOnDH(NULL, 0, stackCallback);
   if (nfaStat != NFA_STATUS_OK)
     LOG(ERROR) << fn << "Failed to register wildcard AID for DH";
 
@@ -381,7 +385,7 @@ bool RoutingManager::commitRouting() {
   static const char fn[] = "RoutingManager::commitRouting";
   tNFA_STATUS nfaStat = 0;
   DLOG_IF(INFO, nfc_debug_enabled) << fn;
-  if (mEeInfoChanged) {
+  if(mEeInfoChanged) {
     mSeTechMask = updateEeTechRouteSetting();
     mEeInfoChanged = false;
   }
@@ -598,7 +602,8 @@ void RoutingManager::updateDefaultProtocolRoute() {
   tNFA_PROTOCOL_MASK protoMask = NFA_PROTOCOL_MASK_ISO_DEP;
   tNFA_STATUS nfaStat;
   if (mDefaultIsoDepRoute != NFC_DH_ID &&
-      isTypeATypeBTechSupportedInEe(mDefaultIsoDepRoute)) {
+      isTypeATypeBTechSupportedInEe(mDefaultIsoDepRoute |
+                                    NFA_HANDLE_GROUP_EE)) {
     nfaStat = NFA_EeClearDefaultProtoRouting(mDefaultIsoDepRoute, protoMask);
     nfaStat = NFA_EeSetDefaultProtoRouting(
         mDefaultIsoDepRoute, protoMask, mSecureNfcEnabled ? 0 : protoMask, 0,
@@ -661,7 +666,7 @@ void RoutingManager::updateDefaultRoute() {
   // Register zero lengthy Aid for default Aid Routing
   if (mDefaultEe != mDefaultIsoDepRoute) {
     if ((mDefaultEe != NFC_DH_ID) &&
-        (!isTypeATypeBTechSupportedInEe(mDefaultEe))) {
+        (!isTypeATypeBTechSupportedInEe(mDefaultEe | NFA_HANDLE_GROUP_EE))) {
       DLOG_IF(INFO, nfc_debug_enabled)
           << fn << ": mDefaultEE Doesn't support either Tech A/B. Returning...";
       return;
@@ -687,7 +692,7 @@ tNFA_TECHNOLOGY_MASK RoutingManager::updateEeTechRouteSetting() {
     return allSeTechMask;
 
   DLOG_IF(INFO, nfc_debug_enabled)
-      << fn << ": Number of EE is " << mEeInfo.num_ee;
+      << fn << ": Number of EE is " << (int)mEeInfo.num_ee;
 
   tNFA_STATUS nfaStat;
   for (uint8_t i = 0; i < mEeInfo.num_ee; i++) {
@@ -714,6 +719,10 @@ tNFA_TECHNOLOGY_MASK RoutingManager::updateEeTechRouteSetting() {
       if (mEeInfo.ee_disc_info[i].lf_protocol != 0)
         seTechMask |= NFA_TECHNOLOGY_MASK_F;
     }
+
+    // If OFFHOST_LISTEN_TECH_MASK exists,
+    // filter out the unspecified technologies
+    seTechMask &= mOffHostListenTechMask;
 
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s: seTechMask[%u]=0x%02x", fn, i, seTechMask);
@@ -1052,14 +1061,14 @@ void RoutingManager::nfcFCeCallback(uint8_t event,
   switch (event) {
     case NFA_CE_REGISTERED_EVT: {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: registerd event notified", fn);
+          << StringPrintf("%s: registered event notified", fn);
       routingManager.mNfcFOnDhHandle = eventData->ce_registered.handle;
       SyncEventGuard guard(routingManager.mRoutingEvent);
       routingManager.mRoutingEvent.notifyOne();
     } break;
     case NFA_CE_DEREGISTERED_EVT: {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s: deregisterd event notified", fn);
+          << StringPrintf("%s: deregistered event notified", fn);
       SyncEventGuard guard(routingManager.mRoutingEvent);
       routingManager.mRoutingEvent.notifyOne();
     } break;
@@ -1089,7 +1098,7 @@ void RoutingManager::nfcFCeCallback(uint8_t event,
 
 bool RoutingManager::setNfcSecure(bool enable) {
   mSecureNfcEnabled = enable;
-  DLOG_IF(INFO, true) << "chi setNfcSecure NfcService " << enable;
+  DLOG_IF(INFO, true) << "setNfcSecure NfcService " << enable;
   return true;
 }
 
@@ -1112,8 +1121,9 @@ void RoutingManager::eeSetPwrAndLinkCtrl(uint8_t config) {
                         mOffHostRouteEse[0], config);
 
     SyncEventGuard guard(mEePwrAndLinkCtrlEvent);
-    status = NFA_EePowerAndLinkCtrl(
-        ((uint8_t)mOffHostRouteEse[0] | NFA_HANDLE_GROUP_EE), config);
+    status =
+        NFA_EePowerAndLinkCtrl(
+            ((uint8_t)mOffHostRouteEse[0] | NFA_HANDLE_GROUP_EE), config);
     if (status != NFA_STATUS_OK) {
       LOG(ERROR) << StringPrintf("%s: fail NFA_EePowerAndLinkCtrl; error=0x%X",
                                  __FUNCTION__, status);

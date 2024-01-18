@@ -24,7 +24,7 @@
 #include <signal.h>
 #include <string.h>
 #include <time.h>
-#include <string>
+
 #include "IntervalTimer.h"
 #include "JavaClassConstants.h"
 #include "Mutex.h"
@@ -43,6 +43,7 @@ using android::base::StringPrintf;
 namespace android {
 extern nfc_jni_native_data* getNative(JNIEnv* e, jobject o);
 extern bool nfcManager_isNfcActive();
+extern bool checkIfPollReconfNeeded();
 }  // namespace android
 
 extern bool gActivated;
@@ -130,8 +131,11 @@ static int sCurrentConnectedTargetProtocol = NFC_PROTOCOL_UNKNOWN;
 static int sIsoDepPresCheckCnt = 0;
 static bool sIsoDepPresCheckAlternate = false;
 static int sPresCheckErrCnt = 0;
+static unsigned sPresCheckCount = 0;
 static int sPresCheckStatus = 0;
-static bool sCashbeeStatus = false;
+static bool sReselectSendIFrame = false;
+static bool sReselectIdleTag = false;
+static bool sReselectDiscRestart = false;
 
 int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded);
 static bool switchRfInterface(tNFA_INTF_TYPE rfInterface);
@@ -159,6 +163,8 @@ void nativeNfcTag_cacheNonNciCardDetection();
 void nativeNfcTag_handleNonNciCardDetection(tNFA_CONN_EVT_DATA* eventData);
 void nativeNfcTag_handleNonNciMultiCardDetection(uint8_t connEvent,
                                                  tNFA_CONN_EVT_DATA* eventData);
+void nativeNfcTag_doPresenceCheckResult(tNFA_STATUS status);
+
 void nativeNfcTag_setP2pPrioLogic(bool status);
 static void nonNciCardTimerProc(union sigval);
 static bool sIsCheckingNDef = false;
@@ -206,8 +212,7 @@ void nativeNfcTag_abortWaits() {
 
   sem_post(&sCheckNdefSem);
   {
-    SyncEventGuard guard(sPresenceCheckEvent);
-    sPresenceCheckEvent.notifyOne();
+    nativeNfcTag_doPresenceCheckResult(NFA_STATUS_FAILED);
   }
   sem_post(&sMakeReadonlySem);
   sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
@@ -217,8 +222,9 @@ void nativeNfcTag_abortWaits() {
 
   sIsoDepPresCheckCnt = 0;
   sPresCheckErrCnt = 0;
+  sPresCheckCount = 0;
   sIsoDepPresCheckAlternate = false;
-  sCashbeeStatus = false;
+  sReselectSendIFrame = false;
 
   gIsSelectingNextTag = false;
 }
@@ -526,7 +532,7 @@ tNFA_STATUS nativeNfcTag_sendDeselectCommandIfNeeded() {
         LOG(ERROR) << StringPrintf("%s; send error=%d", __func__, status);
       }
     }
-  } else if ((sCurrentRfInterface == NFA_INTERFACE_ISO_DEP) && sCashbeeStatus) {
+  } else if ((sCurrentRfInterface == NFA_INTERFACE_ISO_DEP) && sReselectSendIFrame) {
     // If tag is cashbee, it might not answer to deselect if no data was sent
     // before. Send empty I-frame in that case
     status = NFA_SendRawFrame(nullptr, 0, 0);
@@ -723,6 +729,9 @@ void nativeNfcTag_doConnectStatus(jboolean isConnectOk) {
   if (sConnectWaitingForComplete != JNI_FALSE) {
     sConnectWaitingForComplete = JNI_FALSE;
     sConnectOk = isConnectOk;
+    if(gIsSelectingRfInterface){
+      sReselectDiscRestart = !isConnectOk;
+    }
     SyncEventGuard g(sReconnectEvent);
     sReconnectEvent.notifyOne();
   }
@@ -781,6 +790,7 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetHandle) {
 
   sIsoDepPresCheckCnt = 0;
   sPresCheckErrCnt = 0;
+  sPresCheckCount = 0;
   sIsoDepPresCheckAlternate = false;
 
   gIsReconfiguringDiscovery.start();
@@ -899,25 +909,14 @@ bool getReconnectState(void) {
 
 /*******************************************************************************
 **
-** Function:        nativeNfcTag_isMaybeCashbee
+** Function:        nativeNfcTag_isReselectIdleTag
 **
-** Description:     Checks if the current protocol is ISO-DEP or MIFARE
+** Description:     checks if reselecting an idle tag
 **
-** Returns:         boolean.
+** Returns:         True if tag is activated.
 **
 *******************************************************************************/
-bool nativeNfcTag_isMaybeCashbee() {
-  if ((NfcTag::getInstance().mTechLibNfcTypes[sCurrentConnectedHandle] !=
-       NFC_PROTOCOL_ISO_DEP) &&
-      (NfcTag::getInstance().mTechLibNfcTypes[sCurrentConnectedHandle] !=
-       NFC_PROTOCOL_MIFARE)) {
-    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; false", __func__);
-    return false;
-  } else {
-    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; true", __func__);
-    return true;
-  }
-}
+bool nativeNfcTag_isReselectIdleTag() { return sReselectIdleTag; }
 
 /*******************************************************************************
 **
@@ -966,102 +965,93 @@ int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
     if (!retry_cnt &&
         (natTag.mActivationParams_t.mTechParams == NFC_DISCOVERY_TYPE_POLL_A)) {
       DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s; Cashbee detected", __func__);
-      natTag.mCashbeeDetected = true;
-      sCashbeeStatus = true;
+          << StringPrintf("%s; Tag selection failed", __func__);
+      sReselectIdleTag = true;
+      sReselectSendIFrame = true;
+      setReconnectState(true);
     }
 
     {
       SyncEventGuard g(sReconnectEvent);
       gIsTagDeactivating = true;
       sGotDeactivate = false;
-      setReconnectState(false);
       NFA_SetReconnectState(true);
 
-      if (natTag.isCashBeeActivated() == true ||
-          natTag.isEzLinkTagActivated() == true ||
-          sNonNciCard_t.chinaTransp_Card == true) {
-        setReconnectState(true);
+      if (!sReselectIdleTag) {
+        if (sNonNciCard_t.chinaTransp_Card == true) {
+          setReconnectState(true);
 
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; deactivate to Idle", __func__);
+          DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+              "%s; Specific handling needed, deactivate to Idle", __func__);
 
-        wasStopped = true;
+          wasStopped = true;
 
-        if (NFA_STATUS_OK != (status = NFA_StopRfDiscovery())) {
-          LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
-                                     __func__, status);
-          break;
-        }
-      } else {
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; deactivate to sleep", __func__);
+          if (NFA_STATUS_OK != (status = NFA_StopRfDiscovery())) {
+            LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
+                                       __func__, status);
+            break;
+          }
+        } else {
+          DLOG_IF(INFO, nfc_debug_enabled)
+              << StringPrintf("%s; deactivate to sleep", __func__);
 
-        if (nativeNfcTag_sendDeselectCommandIfNeeded() != NFA_STATUS_OK) {
-          break;
-        }
+          setReconnectState(false);
 
-        wasStopped = false;
+          if (nativeNfcTag_sendDeselectCommandIfNeeded() != NFA_STATUS_OK) {
+            break;
+          }
 
-        if (NFA_STATUS_OK !=
-            (status = NFA_Deactivate(TRUE)))  // deactivate to sleep state
-        {
-          LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
-                                     __func__, status);
-          break;
-        }
-      }
+          wasStopped = false;
 
-      if (sReconnectEvent.wait(wasStopped ? 100 : 1000) ==
-          false)  // if timeout occurred
-      {
-        LOG(ERROR) << StringPrintf("%s; timeout waiting for deactivate",
-                                   __func__);
-
-        if (wasStopped) {
-          // StopRfDiscovery() failed, need to restart discovery
-          if (NFA_STATUS_OK != (status = NFA_StartRfDiscovery())) {
-            LOG(ERROR) << StringPrintf(
-                "%s; NFA_StartRfDiscovery failed, status = %d", __func__,
-                status);
+          if (NFA_STATUS_OK !=
+              (status = NFA_Deactivate(TRUE)))  // deactivate to sleep state
+          {
+            LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
+                                       __func__, status);
+            break;
           }
         }
-        break;
-      }
-    }
 
-    if (natTag.getActivationState() == NfcTag::Idle) {
-      DLOG_IF(INFO, nfc_debug_enabled)
-          << StringPrintf("%s; tag in idle state", __func__);
-      if (natTag.mActivationParams_t.mTechParams == NFC_DISCOVERY_TYPE_POLL_A) {
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; Cashbee detected", __func__);
-        natTag.mCashbeeDetected = true;
-        sCashbeeStatus = true;
-      } else if ((natTag.mActivationParams_t.mTechLibNfcTypes ==
-                  NFC_PROTOCOL_ISO_DEP) &&
-                 (natTag.mActivationParams_t.mTechParams ==
-                  NFC_DISCOVERY_TYPE_POLL_B)) {
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; mEzLinkTypeTag detected", __func__);
+        if (sReconnectEvent.wait(wasStopped ? 100 : 1000) ==
+            false)  // if timeout occurred
+        {
+          LOG(ERROR) << StringPrintf("%s; timeout waiting for deactivate",
+                                     __func__);
 
-        natTag.mEzLinkTypeTag = true;
-      }
-    }
-
-    if (!(natTag.isCashBeeActivated() == true ||
-          natTag.isEzLinkTagActivated() == true ||
-          sNonNciCard_t.chinaTransp_Card == true)) {
-      if (natTag.getActivationState() != NfcTag::Sleep) {
-        LOG(ERROR) << StringPrintf("%s; tag is not in sleep", __func__);
-        rVal = STATUS_CODE_TARGET_LOST;
-        if (!retry_cnt)
+          if (wasStopped) {
+            // StopRfDiscovery() failed, need to restart discovery
+            if (NFA_STATUS_OK != (status = NFA_StartRfDiscovery())) {
+              LOG(ERROR) << StringPrintf(
+                  "%s; NFA_StartRfDiscovery failed, status = %d", __func__,
+                  status);
+            }
+          }
           break;
-        else
-          continue;
+        }
+
+        setReconnectState(false);
+
+        if (!wasStopped) {
+          if (natTag.getActivationState() == NfcTag::Idle) {
+            DLOG_IF(INFO, nfc_debug_enabled)
+                << StringPrintf("%s; tag in idle state", __func__);
+            if (natTag.mActivationParams_t.mTechParams ==
+                NFC_DISCOVERY_TYPE_POLL_A) {
+              DLOG_IF(INFO, nfc_debug_enabled)
+                  << StringPrintf("%s; Type A tag", __func__);
+              sReselectIdleTag = true;
+              sReselectSendIFrame = true;
+            } else if ((natTag.mActivationParams_t.mTechLibNfcTypes ==
+                        NFC_PROTOCOL_ISO_DEP) &&
+                       (natTag.mActivationParams_t.mTechParams ==
+                        NFC_DISCOVERY_TYPE_POLL_B)) {
+              DLOG_IF(INFO, nfc_debug_enabled)
+                  << StringPrintf("%s; Type B tag", __func__);
+              sReselectIdleTag = true;
+            }
+          }
+        }
       }
-    } else {
-      setReconnectState(false);
     }
 
     gIsTagDeactivating = false;
@@ -1070,42 +1060,45 @@ int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
       SyncEventGuard g2(sReconnectEvent);
       gIsSelectingRfInterface = true;
       sConnectWaitingForComplete = JNI_TRUE;
-      if (natTag.isCashBeeActivated() == true ||
-          natTag.isEzLinkTagActivated() == true ||
-          sNonNciCard_t.chinaTransp_Card == true) {
-        setReconnectState(true);
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; Start discovery", __func__);
-        if (NFA_STATUS_OK != (status = NFA_StartRfDiscovery())) {
-          LOG(ERROR) << StringPrintf(
-              "%s; NFA_StartRfDiscovery failed, status = %d", __func__, status);
-          break;
-        }
-      } else {
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("%s; select interface %u", __func__, rfInterface);
-        if (NFA_STATUS_OK !=
-            (status =
-                 NFA_Select(natTag.mTechHandles[handle],
-                            natTag.mTechLibNfcTypes[handle], rfInterface))) {
-          LOG(ERROR) << StringPrintf(
-              "%s; NFA_Select failed, status = %d -- fallback deactivate to "
-              "idle",
-              __func__, status);
-          status = NFA_Deactivate(false);
-          if (status != NFA_STATUS_OK) {
-            LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
-                                       __func__, status);
+
+      if (!sReselectIdleTag) {
+        if (sNonNciCard_t.chinaTransp_Card == true) {
+          setReconnectState(true);
+          DLOG_IF(INFO, nfc_debug_enabled)
+              << StringPrintf("%s; Specific handling needed, , restart discovery", __func__);
+          if (NFA_STATUS_OK != (status = NFA_StartRfDiscovery())) {
+            LOG(ERROR) << StringPrintf(
+                "%s; NFA_StartRfDiscovery failed, status = %d", __func__,
+                status);
+            break;
           }
-          break;
+        } else {
+          DLOG_IF(INFO, nfc_debug_enabled)
+              << StringPrintf("%s; select interface %u", __func__, rfInterface);
+          if (NFA_STATUS_OK !=
+              (status =
+                   NFA_Select(natTag.mTechHandles[handle],
+                              natTag.mTechLibNfcTypes[handle], rfInterface))) {
+            LOG(ERROR) << StringPrintf(
+                "%s; NFA_Select failed, status = %d -- fallback deactivate to "
+                "idle",
+                __func__, status);
+            status = NFA_Deactivate(false);
+            if (status != NFA_STATUS_OK) {
+              LOG(ERROR) << StringPrintf("%s; deactivate failed, status = %d",
+                                         __func__, status);
+            }
+            break;
+          }
         }
       }
+
       sConnectOk = false;
+      //Wait for RF_INTF_ACTIVATED_NTF
       if (sReconnectEvent.wait(1000) == false)  // if timeout occured
       {
         LOG(ERROR) << StringPrintf("%s; timeout waiting for select", __func__);
-        if (!(natTag.isCashBeeActivated() == true ||
-              natTag.isEzLinkTagActivated() == true ||
+        if (!(sReselectIdleTag == true ||
               sNonNciCard_t.chinaTransp_Card == true)) {
           status = NFA_Deactivate(FALSE);
           if (status != NFA_STATUS_OK)
@@ -1118,6 +1111,7 @@ int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
         "%s; select completed; sConnectOk=%d", __func__, sConnectOk);
+
     if (NfcTag::getInstance().getActivationState() != NfcTag::Active) {
       LOG(ERROR) << StringPrintf("%s; tag is not active", __func__);
       rVal = STATUS_CODE_TARGET_LOST;
@@ -1125,15 +1119,17 @@ int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
                             NFC_DISCOVERY_TYPE_POLL_A))
         break;
     }
-    if (natTag.isEzLinkTagActivated() == true) {
-      natTag.mEzLinkTypeTag = false;
-    }
-    if (natTag.isCashBeeActivated() == true) {
-      natTag.mCashbeeDetected = false;
-    }
+
+    sReselectIdleTag = false;
     if (sConnectOk) {
-      rVal = 0;  // success
-                 //            sCurrentRfInterface = rfInterface;
+      if (sCurrentRfInterface == rfInterface) {
+        rVal = 0;  // success
+      } else {
+        LOG(ERROR) << StringPrintf(
+            "%s; Connected interface is 0x%02X, requested interface: 0x%02X",
+            __func__, sCurrentRfInterface, rfInterface);
+        rVal = 1;
+      }
       break;
     } else {
       rVal = 1;
@@ -1209,6 +1205,14 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
 
   gIsReconfiguringDiscovery.start();
 
+  if ((sCurrentConnectedTargetProtocol == NFC_PROTOCOL_UNKNOWN) &&
+      (sCurrentConnectedTargetType != TARGET_TYPE_ISO14443_3B)) {
+    LOG(ERROR) << StringPrintf("%s; Current connected target protocol unknown",
+                               __func__);
+    retCode = NFCSTATUS_FAILED;
+    goto TheEnd;
+  }
+
   if (sIsDisconnecting) {
     LOG(ERROR) << StringPrintf("%s; Disconnect in progress", __func__);
     retCode = NFCSTATUS_FAILED;
@@ -1233,6 +1237,10 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
     goto TheEnd;
   }
 
+  // Clear NDEF detection tiemout flag to enable future
+  // attemtps at reselection
+  natTag.resetNdefDetectionTimedOut();
+
   // this is only supported for type 2 or 4 (ISO_DEP) tags
   if (sCurrentConnectedTargetProtocol == NFA_PROTOCOL_ISO_DEP)
     retCode = reSelect(NFA_INTERFACE_ISO_DEP, false);
@@ -1241,7 +1249,10 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
   else if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE)
     retCode = reSelect(NFA_INTERFACE_MIFARE, false);
 
-  if ((retCode == NFA_STATUS_OK) && (sCurrentConnectedHandle != 0)) {
+  // This shall not be done if reconnect is done for
+  // transceive() failed on Mifare tag
+  if ((retCode == NFA_STATUS_OK) && (sCurrentConnectedHandle != 0) &&
+      sReselectDiscRestart) {
     // reselect() is always done on first handle
     // Variables need to be updated
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
@@ -1252,6 +1263,7 @@ static jint nativeNfcTag_doReconnect(JNIEnv*, jobject) {
   }
 
 TheEnd:
+  sReselectDiscRestart = false;
   gIsReconfiguringDiscovery.end();
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; exit 0x%X", __func__, retCode);
@@ -1306,6 +1318,12 @@ jboolean nativeNfcTag_doDisconnect(JNIEnv*, jobject) {
   }
 
   NfcTag::getInstance().resetTechnologies();
+
+  if (checkIfPollReconfNeeded()) {
+    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s; Discovery restarted, skip deactivate", __func__);
+    goto TheEnd;
+  }
 
   if ((NfcTag::getInstance().getActivationState() != NfcTag::Active) &&
       ((NfcTag::getInstance().getActivationState() != NfcTag::Sleep))) {
@@ -1871,10 +1889,10 @@ void nativeNfcTag_resetPresenceCheck() {
   sIsTagPresent = true;
   sIsoDepPresCheckCnt = 0;
   sPresCheckErrCnt = 0;
+  sPresCheckCount = 0;
   sIsoDepPresCheckAlternate = false;
   sPresCheckStatus = 0;
-  NfcTag::getInstance().mCashbeeDetected = false;
-  NfcTag::getInstance().mEzLinkTypeTag = false;
+  sReselectIdleTag = false;
 }
 
 /*******************************************************************************
@@ -2049,10 +2067,57 @@ static jboolean nativeNfcTag_doPresenceCheck(JNIEnv*, jobject) {
         << StringPrintf("%s; tag absent", __func__);
 
     nativeNfcTag_resetPresenceCheck();
+  } else if ((NfcTag::getInstance().mLptdPresenceCheckSwitch !=
+              NfcTag::LPTD_PRS_CHK_DISABLE) &&
+             (NfcTag::getInstance().mLptdPresenceCheckNum != 0)) {
+    // LPTD_PRES_CHECK_SWITCH enalbed in libnfc-nci.conf
+    // mLptdPresenceCheckNum is set LPTD_PRS_CHK_DEFAULT
+    sPresCheckCount++;
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("sPresCheckCount = %d", sPresCheckCount);
+
+    if ((unsigned)sPresCheckCount >=
+        NfcTag::getInstance().mLptdPresenceCheckNum) {
+      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("enter LPTD PresCheck");
+      NFA_DeactivateExt(NFA_DEACTIVATE_TYPE_LPTD);
+
+      return JNI_FALSE;
+    }
   }
 
   return isPresent;
 }  // namespace android
+
+/*******************************************************************************
+**
+** Function:        nativeNfcTag_doEnableLptdPresenceCheck
+**
+** Description:     Enable LPTD Presence Check.
+**                  e: JVM environment.
+**                  o: Java object.
+**
+** Returns:         True.
+**
+*******************************************************************************/
+static jboolean nativeNfcTag_doEnableLptdPresenceCheck(JNIEnv*, jobject,
+                                                       jboolean enable) {
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
+  uint8_t num = NfcTag::getInstance().mLptdPresenceCheckSwitch;
+
+  NfcTag::getInstance().mLptdPresenceCheckNum = NfcTag::LPTD_PRS_CHK_DISABLE;
+
+  if (num != NfcTag::LPTD_PRS_CHK_DISABLE) {
+    if ((bool)enable) {
+      NfcTag::getInstance().mLptdPresenceCheckNum =
+          NfcTag::LPTD_PRS_CHK_DEFAULT;
+    } else {
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << StringPrintf("%s; LPTD_PRES_CHECK_SWITCH is disabled.", __func__);
+    }
+  }
+
+  return JNI_TRUE;
+}
 
 /*******************************************************************************
 **
@@ -2365,6 +2430,8 @@ static JNINativeMethod gMethods[] = {
     {"doRead", "()[B", (void*)nativeNfcTag_doRead},
     {"doWrite", "([B)Z", (void*)nativeNfcTag_doWrite},
     {"doPresenceCheck", "()Z", (void*)nativeNfcTag_doPresenceCheck},
+    {"doEnableLptdPresenceCheck", "(Z)Z",
+     (void*)nativeNfcTag_doEnableLptdPresenceCheck},
     {"doIsIsoDepNdefFormatable", "([B[B)Z",
      (void*)nativeNfcTag_doIsIsoDepNdefFormatable},
     {"doNdefFormat", "([B)Z", (void*)nativeNfcTag_doNdefFormat},

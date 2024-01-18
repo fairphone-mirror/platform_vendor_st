@@ -15,7 +15,6 @@
  *
  *  Provide extensions for the ST implementation of the Nfc Charging
  */
-
 package com.android.nfc.st;
 
 import android.app.Activity;

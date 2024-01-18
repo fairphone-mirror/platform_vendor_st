@@ -13,25 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * ****************************************************************************
- *
- * <p>The original Work has been changed by ST Microelectronics S.A.
- *
- * <p>Copyright (C) 2017 ST Microelectronics S.A.
- *
- * <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
- * except in compliance with the License. You may obtain a copy of the License at
- *
- * <p>http://www.apache.org/licenses/LICENSE-2.0
- *
- * <p>Unless required by applicable law or agreed to in writing, software distributed under the
- * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either
- * express or implied. See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * <p>****************************************************************************
- */
 package com.android.nfc.cardemulation;
 
 import android.app.ActivityManager;
@@ -42,27 +23,31 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
+import android.content.pm.PackageManager.ResolveInfoFlags;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.HostApduService;
 import android.nfc.cardemulation.OffHostApduService;
-import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.sysprop.NfcProperties;
 import android.util.AtomicFile;
 import android.util.Log;
 import android.util.SparseArray;
 import android.util.Xml;
 import android.util.proto.ProtoOutputStream;
 import com.android.internal.annotations.GuardedBy;
-import com.android.internal.util.FastXmlSerializer;
 import com.android.nfc.NfcService;
-import com.google.android.collect.Maps;
 import com.st.android.nfc_extensions.StAidGroup;
 import com.st.android.nfc_extensions.StApduServiceInfo;
 import com.st.android.nfc_extensions.StConstants;
+
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
+import org.xmlpull.v1.XmlSerializer;
+
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
@@ -76,9 +61,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.xmlpull.v1.XmlPullParser;
-import org.xmlpull.v1.XmlPullParserException;
-import org.xmlpull.v1.XmlSerializer;
 
 /**
  * This class is inspired by android.content.pm.RegisteredServicesCache That class was not re-used
@@ -90,7 +72,7 @@ public class RegisteredServicesCache {
     static final String XML_INDENT_OUTPUT_FEATURE =
             "http://xmlpull.org/v1/doc/features.html#indent-output";
     static final String TAG = "HCENfc_RegisteredServicesCache";
-    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
+    static final boolean DBG = NfcProperties.debug_enabled().orElse(false);
     static final String SERVICE_STATE_FILE_VERSION = "1.0";
 
     final Context mContext;
@@ -116,13 +98,17 @@ public class RegisteredServicesCache {
 
     String mLastAddedPackage = null;
 
+    ArrayList<String> mComponentList = new ArrayList<>();
+
     public interface Callback {
-        void onServicesUpdated(int userId, final List<StApduServiceInfo> services);
+        /** ServicesUpdated for specific userId. */
+        void onServicesUpdated(
+                int userId, List<StApduServiceInfo> services, boolean validateInstalled);
     };
 
     static class DynamicSettings {
         public final int uid;
-        public final HashMap<String, StAidGroup> aidGroups = Maps.newHashMap();
+        public final HashMap<String, StAidGroup> aidGroups = new HashMap<>();
         public String offHostSE;
 
         DynamicSettings(int uid) {
@@ -131,12 +117,13 @@ public class RegisteredServicesCache {
     };
 
     private static class UserServices {
-        /** All services that have registered */
+        /**
+         * All services that have registered
+         */
         final HashMap<ComponentName, StApduServiceInfo> services =
-                Maps.newHashMap(); // Re-built at run-time
-
+                new HashMap<>(); // Re-built at run-time
         final HashMap<ComponentName, DynamicSettings> dynamicSettings =
-                Maps.newHashMap(); // In memory cache of dynamic settings
+                new HashMap<>(); // In memory cache of dynamic settings
     };
 
     private UserServices findOrCreateUserLocked(int userId) {
@@ -179,6 +166,16 @@ public class RegisteredServicesCache {
 
                             if (DBG) Log.d(TAG, "onReceive() - pkg: " + pkg);
 
+                            //Check if pkg is an APDU service
+                            // If not, no processing needed
+                            if (!checkIfApduService(pkg, UserHandle.getUserId(uid)) &&
+                                    !Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
+                                if (DBG)
+                                    Log.d(TAG,
+                                            "onReceive() - Ignoring intent due to package not being APDU service");
+                                return;
+                            }
+
                             if (Intent.ACTION_PACKAGE_ADDED.equals(action)) {
                                 mLastAddedPackage = pkg;
                             }
@@ -190,8 +187,15 @@ public class RegisteredServicesCache {
                                                             action));
                             if (!replaced) {
                                 int currentUser = ActivityManager.getCurrentUser();
-                                if (currentUser == getProfileParentId(UserHandle.getUserId(uid))) {
-                                    invalidateCache(UserHandle.getUserId(uid));
+                                if (currentUser == getProfileParentId(UserHandle.
+                                        getUserHandleForUid(uid).getIdentifier())) {
+                                    if (Intent.ACTION_PACKAGE_REMOVED.equals(action)) {
+                                        invalidateCache(UserHandle.
+                                                getUserHandleForUid(uid).getIdentifier(), true);
+                                    } else {
+                                        invalidateCache(UserHandle.
+                                                getUserHandleForUid(uid).getIdentifier(), false);
+                                    }
                                 } else {
                                     // Cache will automatically be updated on user switch
                                 }
@@ -214,13 +218,13 @@ public class RegisteredServicesCache {
         intentFilter.addAction(Intent.ACTION_PACKAGE_FIRST_LAUNCH);
         intentFilter.addAction(Intent.ACTION_PACKAGE_RESTARTED);
         intentFilter.addDataScheme("package");
-        mContext.registerReceiverAsUser(mReceiver.get(), UserHandle.ALL, intentFilter, null, null);
+        mContext.registerReceiverForAllUsers(mReceiver.get(), intentFilter, null, null);
 
         // Register for events related to sdcard operations
         IntentFilter sdFilter = new IntentFilter();
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE);
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE);
-        mContext.registerReceiverAsUser(mReceiver.get(), UserHandle.ALL, sdFilter, null, null);
+        mContext.registerReceiverForAllUsers(mReceiver.get(), sdFilter, null, null);
 
         File dataDir = mContext.getFilesDir();
         mDynamicSettingsFile = new AtomicFile(new File(dataDir, "dynamic_aids.xml"));
@@ -233,7 +237,7 @@ public class RegisteredServicesCache {
         synchronized (mLock) {
             readDynamicSettingsLocked();
             for (UserHandle uh : mUserHandles) {
-                invalidateCache(uh.getIdentifier());
+                invalidateCache(uh.getIdentifier(), false);
             }
         }
     }
@@ -321,15 +325,15 @@ public class RegisteredServicesCache {
         return services;
     }
 
-    ArrayList<StApduServiceInfo> getInstalledStServices(int userId) {
+    boolean checkIfApduService(String pkg, int userId) {
         PackageManager pm;
         try {
             pm =
                     mContext.createPackageContextAsUser("android", 0, new UserHandle(userId))
                             .getPackageManager();
         } catch (NameNotFoundException e) {
-            Log.e(TAG, "getInstalledStServices() - Could not create user package context");
-            return null;
+            Log.e(TAG, "checkIfApduService() - Could not create user package context");
+            return false;
         }
 
         ArrayList<StApduServiceInfo> validServices = new ArrayList<StApduServiceInfo>();
@@ -348,12 +352,55 @@ public class RegisteredServicesCache {
                         userId);
         resolvedServices.addAll(resolvedOffHostServices);
 
+        for (ResolveInfo resolvedService : resolvedServices) {
+            try {
+                ServiceInfo si = resolvedService.serviceInfo;
+                String apduPkg = si.packageName.toString();
+                    if(apduPkg.contains(pkg)){
+                        if (DBG)
+                        Log.d(TAG,"checkIfApduService() - " + apduPkg + " is an APDU service");
+                        return true;
+                    }
+            } catch (Exception e){
+
+            }
+        }
+
+        // Check if in component list
+        if (mComponentList.contains(pkg)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    ArrayList<StApduServiceInfo> getInstalledStServices(int userId) {
+        PackageManager pm;
+        try {
+            pm = mContext.createPackageContextAsUser("android", 0,
+                    UserHandle.of(userId)).getPackageManager();
+        } catch (NameNotFoundException e) {
+            Log.e(TAG, "getInstalledStServices() - Could not create user package context");
+            return null;
+        }
+
+        ArrayList<StApduServiceInfo> validServices = new ArrayList<StApduServiceInfo>();
+
+        List<ResolveInfo> resolvedServices = new ArrayList<>(pm.queryIntentServicesAsUser(
+                new Intent(HostApduService.SERVICE_INTERFACE),
+                ResolveInfoFlags.of(PackageManager.GET_META_DATA), UserHandle.of(userId)));
+
+        List<ResolveInfo> resolvedOffHostServices = pm.queryIntentServicesAsUser(
+                new Intent(OffHostApduService.SERVICE_INTERFACE),
+                ResolveInfoFlags.of(PackageManager.GET_META_DATA), UserHandle.of(userId));
+        resolvedServices.addAll(resolvedOffHostServices);
+
         if (DBG)
             Log.d(
                     TAG,
                     "getInstalledStServices() - found "
                             + resolvedServices.size()
-                            + " resolvedServices");
+                            + " APDU services");
 
         for (ResolveInfo resolvedService : resolvedServices) {
             try {
@@ -367,6 +414,12 @@ public class RegisteredServicesCache {
                             "getInstalledStServices() - componentName:  "
                                     + componentName.flattenToString());
 
+                // Check if the package exported the service in manifest
+                if (!si.exported) {
+                    Log.e(TAG, "Skipping application component " + componentName +
+                            ": it must configured as exported");
+                    continue;
+                }
                 // Check if the package holds the NFC permission
                 if (pm.checkPermission(android.Manifest.permission.NFC, si.packageName)
                         != PackageManager.PERMISSION_GRANTED) {
@@ -406,11 +459,52 @@ public class RegisteredServicesCache {
             }
         }
 
+        // Register NDEF-NFCEE AID if system property set
+        if (android.os.SystemProperties.get("persist.st_nfc_route_ndefnfcee").equals("1")) {
+
+            if (DBG) {
+                Log.d(
+                        TAG,
+                        "getInstalledStServices() - Adding service for routing of NDEF-NFCEE AID");
+            }
+
+            // Add NDEF-NFCEE AID
+            ResolveInfo ndefNfceeAppInfo = new ResolveInfo();
+            ndefNfceeAppInfo.resolvePackageName = "NdefNfceeAidRoute";
+            ndefNfceeAppInfo.serviceInfo = new ServiceInfo();
+            ndefNfceeAppInfo.serviceInfo.packageName = "com.st.nfc.ndef_nfcee";
+            ndefNfceeAppInfo.serviceInfo.name = "com.st.nfc.ndef_nfcee.NdefNfceeService";
+            List<String> ndefNfceeAid = new ArrayList<String>();
+            ndefNfceeAid.add("D2760000850101");
+            StAidGroup ndefNfceeAidGroup =
+                    new StAidGroup(ndefNfceeAid, "other", "NDEF-NFCEE service");
+            ArrayList<StAidGroup> ndefNfceeAidStaticGroups = new ArrayList<>();
+            ndefNfceeAidStaticGroups.add(ndefNfceeAidGroup);
+            ArrayList<StAidGroup> ndefNfceeAidDynamicGroups = new ArrayList<>();
+            StApduServiceInfo ndefNfceeAidService =
+                    new StApduServiceInfo(
+                            ndefNfceeAppInfo,
+                            false,
+                            "Ndef-Nfcee service",
+                            ndefNfceeAidStaticGroups,
+                            ndefNfceeAidDynamicGroups,
+                            false,
+                            false,
+                            0,
+                            userId,
+                            "NDEF-NFCEE service",
+                            "Ndef-Nfcee",
+                            "Ndef-Nfcee",
+                            null);
+            validServices.add(ndefNfceeAidService);
+        }
+
         return validServices;
     }
 
-    public void invalidateCache(int userId) {
-        if (DBG) Log.d(TAG, "invalidateCache()");
+    /** invalidateCache for specific userId. */
+    public void invalidateCache(int userId, boolean validateInstalled) {
+        if (DBG) Log.d(TAG, "invalidateCache(enter)");
 
         final ArrayList<StApduServiceInfo> validServices = getInstalledStServices(userId);
         if (validServices == null) {
@@ -437,6 +531,7 @@ public class RegisteredServicesCache {
             /** *************************** */
             /* Fill services entry */
             /** *************************** */
+            mComponentList.clear();
             for (StApduServiceInfo service : validServices) {
                 if (DBG)
                     Log.d(
@@ -456,6 +551,7 @@ public class RegisteredServicesCache {
                 }
 
                 userServices.services.put(service.getComponent(), service);
+                mComponentList.add(name.getPackageName());
             }
 
             if (mLastAddedPackage != null) {
@@ -502,7 +598,9 @@ public class RegisteredServicesCache {
             writeServiceStateToFile(userId);
         }
 
-        mCallback.onServicesUpdated(userId, Collections.unmodifiableList(validServices));
+        mCallback.onServicesUpdated(
+                userId, Collections.unmodifiableList(validServices), validateInstalled);
+        if (DBG) Log.d(TAG, "invalidateCache() - validServices: ");
         dump(validServices);
     }
 
@@ -536,7 +634,9 @@ public class RegisteredServicesCache {
                             String uidString = parser.getAttributeValue(null, "uid");
                             String offHostString = parser.getAttributeValue(null, "offHostSE");
                             if (compString == null || uidString == null) {
-                                Log.e(TAG, "Invalid service attributes");
+                                Log.e(
+                                        TAG,
+                                        "readDynamicSettingsLocked() - Invalid service attributes");
                             } else {
                                 try {
                                     currentUid = Integer.parseInt(uidString);
@@ -565,10 +665,10 @@ public class RegisteredServicesCache {
                     } else if (eventType == XmlPullParser.END_TAG) {
                         if ("service".equals(tagName)) {
                             // See if we have a valid service
-                            if (currentComponent != null
-                                    && currentUid >= 0
-                                    && (currentGroups.size() > 0 || currentOffHostSE != null)) {
-                                final int userId = UserHandle.getUserId(currentUid);
+                            if (currentComponent != null && currentUid >= 0 &&
+                                    (currentGroups.size() > 0 || currentOffHostSE != null)) {
+                                final int userId = UserHandle.
+                                        getUserHandleForUid(currentUid).getIdentifier();
                                 DynamicSettings dynSettings = new DynamicSettings(currentUid);
                                 for (StAidGroup group : currentGroups) {
                                     dynSettings.aidGroups.put(group.getCategory(), group);
@@ -614,7 +714,7 @@ public class RegisteredServicesCache {
         FileOutputStream fos = null;
         try {
             fos = mDynamicSettingsFile.startWrite();
-            XmlSerializer out = new FastXmlSerializer();
+            XmlSerializer out = Xml.newSerializer();
             out.setOutput(fos, "utf-8");
             out.startDocument(null, true);
             out.setFeature(XML_INDENT_OUTPUT_FEATURE, true);
@@ -704,7 +804,7 @@ public class RegisteredServicesCache {
             newServices = new ArrayList<StApduServiceInfo>(services.services.values());
         }
         // Make callback without the lock held
-        mCallback.onServicesUpdated(userId, newServices);
+        mCallback.onServicesUpdated(userId, newServices, true);
         return true;
     }
 
@@ -749,7 +849,7 @@ public class RegisteredServicesCache {
             newServices = new ArrayList<StApduServiceInfo>(services.services.values());
         }
         // Make callback without the lock held
-        mCallback.onServicesUpdated(userId, newServices);
+        mCallback.onServicesUpdated(userId, newServices, true);
         return true;
     }
 
@@ -902,7 +1002,7 @@ public class RegisteredServicesCache {
         int state = StConstants.SERVICE_STATE_ENABLED;
         try {
             fos = mServiceStateFile.startWrite();
-            XmlSerializer out = new FastXmlSerializer();
+            XmlSerializer out = Xml.newSerializer();
             out.setOutput(fos, "utf-8");
             out.startDocument(null, true);
             out.setFeature(XML_INDENT_OUTPUT_FEATURE, true);
@@ -990,7 +1090,7 @@ public class RegisteredServicesCache {
                             + ":WriteServiceStateToFile");
             success = writeServiceStateToFile(userId);
         }
-        invalidateCache(ActivityManager.getCurrentUser());
+        invalidateCache(ActivityManager.getCurrentUser(), false);
         return (success ? 0x00 : 0xFF);
     }
 
@@ -1068,7 +1168,7 @@ public class RegisteredServicesCache {
                 idx++;
             }
             // Make callback without the lock held
-            mCallback.onServicesUpdated(userId, newServices);
+            mCallback.onServicesUpdated(userId, newServices, true);
         }
 
         // need to return commit status to framework API
@@ -1151,14 +1251,13 @@ public class RegisteredServicesCache {
             }
         }
         if (success) {
-            mCallback.onServicesUpdated(userId, newServices);
+            mCallback.onServicesUpdated(userId, newServices, true);
         }
         return success;
     }
 
     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
-        pw.println("HCENfc_RegisteredServicesCache - Registered HCE services for current user: ");
-
+        pw.println("dump()");
         synchronized (mLock) {
             for (UserHandle uh : mUserHandles) {
                 UserManager um =

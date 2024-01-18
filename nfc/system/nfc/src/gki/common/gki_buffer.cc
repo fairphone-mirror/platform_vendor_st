@@ -18,6 +18,7 @@
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
 #include <log/log.h>
+
 #include "gki_int.h"
 
 #if (GKI_NUM_TOTAL_BUF_POOLS > 16)
@@ -121,7 +122,14 @@ static bool gki_alloc_free_queue(uint8_t id) {
 **
 *******************************************************************************/
 void gki_buffer_init(void) {
+#ifdef ST21NFC
+#if (GKI_NUM_FIXED_BUF_POOLS > 0)
+  uint8_t i;
+#endif
+  uint8_t tt, mb;
+#else
   uint8_t i, tt, mb;
+#endif
   tGKI_COM_CB* p_cb = &gki_cb.com;
 
   /* Initialize mailboxes */
@@ -212,10 +220,19 @@ void gki_buffer_init(void) {
   gki_init_free_queue(15, GKI_BUF15_SIZE, GKI_BUF15_MAX, p_cb->bufpool15);
 #endif
 
+#ifdef ST21NFC
+/* add pools to the pool_list which is arranged in the order of size */
+#if (GKI_NUM_FIXED_BUF_POOLS > 0)
+  for (i = 0; i < GKI_NUM_FIXED_BUF_POOLS; i++) {
+    p_cb->pool_list[i] = i;
+  }
+#endif
+#else
   /* add pools to the pool_list which is arranged in the order of size */
   for (i = 0; i < GKI_NUM_FIXED_BUF_POOLS; i++) {
     p_cb->pool_list[i] = i;
   }
+#endif
 
   p_cb->curr_total_no_of_pools = GKI_NUM_FIXED_BUF_POOLS;
 
@@ -303,7 +320,8 @@ void* GKI_getbuf(uint16_t size) {
   Q = &gki_cb.com.freeq[p_hdr->q_id];
   if (++Q->cur_cnt > Q->max_cnt) Q->max_cnt = Q->cur_cnt;
   GKI_enable();
-#ifndef ST21NFC
+  //AOSP deviation: always logged in AOSP logcats
+#ifdef GKI_LEAKAGE_DEBUG
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
       "%s %p %d:%d", __func__, ((uint8_t*)p_hdr + BUFFER_HDR_SIZE), Q->cur_cnt,
       Q->max_cnt);
@@ -515,6 +533,11 @@ void GKI_freebuf(void* p_buf) {
   Q = &gki_cb.com.freeq[p_hdr->q_id];
   if (Q->cur_cnt > 0) Q->cur_cnt--;
   GKI_enable();
+#ifdef GKI_LEAKAGE_DEBUG
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+      "%s %p %d:%d", __func__, ((uint8_t*)p_hdr + BUFFER_HDR_SIZE), Q->cur_cnt,
+      Q->max_cnt);
+#endif
 
   GKI_os_free(p_hdr);
 #else
@@ -811,8 +834,7 @@ void* GKI_dequeue(BUFFER_Q* p_q) {
 
   p_hdr = (BUFFER_HDR_T*)((uint8_t*)p_q->p_first - BUFFER_HDR_SIZE);
 
-  /* Keep buffers such that GKI header is invisible
-   */
+  /* Keep buffers such that GKI header is invisible */
   if (p_hdr->p_next)
     p_q->p_first = ((uint8_t*)p_hdr->p_next + BUFFER_HDR_SIZE);
   else {
@@ -1363,10 +1385,10 @@ uint16_t GKI_get_pool_bufsize(uint8_t pool_id) {
 uint16_t GKI_poolutilization(uint8_t pool_id) {
   FREE_QUEUE_T* Q;
 
-#if (defined(ST21NFC) && defined(DYN_ALLOC))
+#ifdef ST21NFC
   UNUSED(pool_id);
   Q = &gki_cb.com.freeq[0];
-  return (Q->max_cnt * 100) / (GKI_BUF0_MAX + GKI_BUF1_MAX + GKI_BUF2_MAX +
+  return (Q->cur_cnt * 100) / (GKI_BUF0_MAX + GKI_BUF1_MAX + GKI_BUF2_MAX +
                                GKI_BUF3_MAX + GKI_BUF4_MAX);
 #else
   if (pool_id >= GKI_NUM_TOTAL_BUF_POOLS) return (100);

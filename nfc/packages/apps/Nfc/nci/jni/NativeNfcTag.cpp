@@ -24,18 +24,16 @@
 #include <signal.h>
 #include <string.h>
 #include <time.h>
-#include <string>
+
 #include "IntervalTimer.h"
 #include "JavaClassConstants.h"
 #include "Mutex.h"
 #include "NfcJniUtil.h"
 #include "NfcTag.h"
-
 #include "ndef_utils.h"
 #include "nfa_api.h"
 #include "nfa_rw_api.h"
 #include "nfc_brcm_defs.h"
-#include "phNxpExtns.h"
 #include "rw_api.h"
 
 using android::base::StringPrintf;
@@ -48,7 +46,6 @@ extern bool nfcManager_isNfcActive();
 extern bool gActivated;
 extern SyncEvent gDeactivatedEvent;
 extern bool nfc_debug_enabled;
-extern bool legacy_mfc_reader;
 
 /*****************************************************************************
 **
@@ -58,8 +55,9 @@ extern bool legacy_mfc_reader;
 namespace android {
 bool gIsTagDeactivating = false;  // flag for nfa callback indicating we are
                                   // deactivating for RF interface switch
-bool gIsSelectingRfInterface = false;  // flag for nfa callback indicating we
-                                       // are selecting for RF interface switch
+bool gIsSelectingRfInterface =
+    false;  // flag for nfa callback indicating we are
+            // selecting for RF interface switch
 }  // namespace android
 
 /*****************************************************************************
@@ -86,6 +84,7 @@ static tNFA_STATUS sCheckNdefStatus =
 static bool sCheckNdefCapable = false;  // whether tag has NDEF capability
 static tNFA_HANDLE sNdefTypeHandlerHandle = NFA_HANDLE_INVALID;
 static tNFA_INTF_TYPE sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
+static tNFA_INTF_TYPE sCurrentActivatedProtocl = NFA_INTERFACE_ISO_DEP;
 static std::basic_string<uint8_t> sRxDataBuffer;
 static tNFA_STATUS sRxDataStatus = NFA_STATUS_OK;
 static bool sWaitingForTransceive = false;
@@ -104,6 +103,8 @@ static SyncEvent sPresenceCheckEvent;
 static sem_t sMakeReadonlySem;
 static IntervalTimer sSwitchBackTimer;  // timer used to tell us to switch back
                                         // to ISO_DEP frame interface
+uint8_t RW_TAG_SLP_REQ[] = {0x50, 0x00};
+uint8_t RW_DESELECT_REQ[] = {0xC2};
 static jboolean sWriteOk = JNI_FALSE;
 static jboolean sWriteWaitingForComplete = JNI_FALSE;
 static bool sFormatOk = false;
@@ -118,6 +119,7 @@ static tNFA_STATUS sMakeReadonlyStatus = NFA_STATUS_FAILED;
 static jboolean sMakeReadonlyWaitingForComplete = JNI_FALSE;
 static int sCurrentConnectedTargetType = TARGET_TYPE_UNKNOWN;
 static int sCurrentConnectedTargetProtocol = NFC_PROTOCOL_UNKNOWN;
+static int sCurrentConnectedHandle = 0;
 static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded);
 static bool switchRfInterface(tNFA_INTF_TYPE rfInterface);
 
@@ -154,6 +156,7 @@ void nativeNfcTag_abortWaits() {
   }
   sem_post(&sMakeReadonlySem);
   sCurrentRfInterface = NFA_INTERFACE_ISO_DEP;
+  sCurrentActivatedProtocl = NFA_INTERFACE_ISO_DEP;
   sCurrentConnectedTargetType = TARGET_TYPE_UNKNOWN;
   sCurrentConnectedTargetProtocol = NFC_PROTOCOL_UNKNOWN;
 }
@@ -197,6 +200,19 @@ void nativeNfcTag_doReadCompleted(tNFA_STATUS status) {
 *******************************************************************************/
 void nativeNfcTag_setRfInterface(tNFA_INTF_TYPE rfInterface) {
   sCurrentRfInterface = rfInterface;
+}
+
+/*******************************************************************************
+ **
+ ** Function:        nativeNfcTag_setActivatedRfProtocol
+ **
+ ** Description:     Set rf Activated Protocol.
+ **
+ ** Returns:         void
+ **
+ *******************************************************************************/
+void nativeNfcTag_setActivatedRfProtocol(tNFA_INTF_TYPE rfProtocol) {
+  sCurrentActivatedProtocl = rfProtocol;
 }
 
 /*******************************************************************************
@@ -265,12 +281,7 @@ static jbyteArray nativeNfcTag_doRead(JNIEnv* e, jobject) {
     {
       SyncEventGuard g(sReadEvent);
       sIsReadingNdefMessage = true;
-      if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-          legacy_mfc_reader) {
-        status = EXTNS_MfcReadNDef();
-      } else {
-        status = NFA_RwReadNDef();
-      }
+      status = NFA_RwReadNDef();
       sReadEvent.wait();  // wait for NFA_READ_CPLT_EVT
     }
     sIsReadingNdefMessage = false;
@@ -383,45 +394,12 @@ static jboolean nativeNfcTag_doWrite(JNIEnv* e, jobject, jbyteArray buf) {
         return JNI_FALSE;
       }
       sFormatOk = false;
-      if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-          legacy_mfc_reader) {
-        static uint8_t mfc_key1[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-        static uint8_t mfc_key2[6] = {0xD3, 0xF7, 0xD3, 0xF7, 0xD3, 0xF7};
-
-        status = EXTNS_MfcFormatTag(mfc_key1, sizeof(mfc_key1));
-        if (status != NFA_STATUS_OK) {
-          LOG(ERROR) << StringPrintf("%s: can't format mifare classic tag",
-                                     __func__);
-          sem_destroy(&sFormatSem);
-          goto TheEnd;
-        }
-
-        if (sFormatOk == false)  // if format operation failed
-        {
-          sem_wait(&sFormatSem);
-          sem_destroy(&sFormatSem);
-          if (0 != sem_init(&sFormatSem, 0, 0)) {
-            LOG(ERROR) << StringPrintf(
-                "%s: semaphore creation failed (errno=0x%08x)", __func__,
-                errno);
-            return JNI_FALSE;
-          }
-          status = EXTNS_MfcFormatTag(mfc_key2, sizeof(mfc_key2));
-          if (status != NFA_STATUS_OK) {
-            LOG(ERROR) << StringPrintf("%s: can't format mifare classic tag",
-                                       __func__);
-            sem_destroy(&sFormatSem);
-            goto TheEnd;
-          }
-        }
-      } else {
-        status = NFA_RwFormatTag();
-        if (status != NFA_STATUS_OK) {
-          LOG(ERROR) << StringPrintf("%s: can't format mifare classic tag",
-                                     __func__);
-          sem_destroy(&sFormatSem);
-          goto TheEnd;
-        }
+      status = NFA_RwFormatTag();
+      if (status != NFA_STATUS_OK) {
+        LOG(ERROR) << StringPrintf("%s: can't format mifare classic tag",
+                                   __func__);
+        sem_destroy(&sFormatSem);
+        goto TheEnd;
       }
       sem_wait(&sFormatSem);
       sem_destroy(&sFormatSem);
@@ -439,21 +417,11 @@ static jboolean nativeNfcTag_doWrite(JNIEnv* e, jobject, jbyteArray buf) {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s: create empty ndef msg; status=%u; size=%u",
                         __func__, status, curDataSize);
-    if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-        legacy_mfc_reader) {
-      status = EXTNS_MfcWriteNDef(buffer, curDataSize);
-    } else {
-      status = NFA_RwWriteNDef(buffer, curDataSize);
-    }
+    status = NFA_RwWriteNDef(buffer, curDataSize);
   } else {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s: NFA_RwWriteNDef", __func__);
-    if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-        legacy_mfc_reader) {
-      status = EXTNS_MfcWriteNDef(p_data, bytes.size());
-    } else {
-      status = NFA_RwWriteNDef(p_data, bytes.size());
-    }
+    status = NFA_RwWriteNDef(p_data, bytes.size());
   }
 
   if (status != NFA_STATUS_OK) {
@@ -494,12 +462,6 @@ TheEnd:
 **
 *******************************************************************************/
 void nativeNfcTag_doConnectStatus(jboolean isConnectOk) {
-  if (EXTNS_GetConnectFlag() == TRUE && legacy_mfc_reader) {
-    EXTNS_MfcActivated();
-    EXTNS_SetConnectFlag(FALSE);
-    return;
-  }
-
   if (sConnectWaitingForComplete != JNI_FALSE) {
     sConnectWaitingForComplete = JNI_FALSE;
     sConnectOk = isConnectOk;
@@ -518,12 +480,6 @@ void nativeNfcTag_doConnectStatus(jboolean isConnectOk) {
 **
 *******************************************************************************/
 void nativeNfcTag_doDeactivateStatus(int status) {
-  if (EXTNS_GetDeactivateFlag() == TRUE && legacy_mfc_reader) {
-    EXTNS_MfcDisconnect();
-    EXTNS_SetDeactivateFlag(FALSE);
-    return;
-  }
-
   sGotDeactivate = (status == 0);
 
   SyncEventGuard g(sReconnectEvent);
@@ -563,24 +519,27 @@ static jint nativeNfcTag_doConnect(JNIEnv*, jobject, jint targetHandle) {
 
   sCurrentConnectedTargetType = natTag.mTechList[i];
   sCurrentConnectedTargetProtocol = natTag.mTechLibNfcTypes[i];
+  sCurrentConnectedHandle = targetHandle;
 
-  if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_ISO_DEP) {
-    DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s() Nfc type = %d, do nothing for non ISO_DEP",
-                        __func__, sCurrentConnectedTargetProtocol);
+  if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_ISO_DEP &&
+      sCurrentConnectedTargetProtocol != NFC_PROTOCOL_MIFARE) {
+    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s() Nfc type = %d, do nothing for non ISO_DEP and non Mifare ",
+        __func__, sCurrentConnectedTargetProtocol);
     retCode = NFCSTATUS_SUCCESS;
     goto TheEnd;
   }
 
   if (sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3A ||
       sCurrentConnectedTargetType == TARGET_TYPE_ISO14443_3B) {
-    if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_MIFARE) {
-      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s: switching to tech: %d need to switch rf intf to frame", __func__,
-          sCurrentConnectedTargetType);
-      retCode = switchRfInterface(NFA_INTERFACE_FRAME) ? NFA_STATUS_OK
-                                                       : NFA_STATUS_FAILED;
-    }
+
+      if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_MIFARE) {
+        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s: switching to tech: %d need to switch rf intf to frame", __func__,
+        sCurrentConnectedTargetType);
+        retCode = switchRfInterface(NFA_INTERFACE_FRAME) ? NFA_STATUS_OK
+                                                         : NFA_STATUS_FAILED;
+      }
   } else if (sCurrentConnectedTargetType == TARGET_TYPE_MIFARE_CLASSIC) {
     retCode = switchRfInterface(NFA_INTERFACE_MIFARE) ? NFA_STATUS_OK
                                                       : NFA_STATUS_FAILED;
@@ -621,7 +580,7 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
 
   NfcTag& natTag = NfcTag::getInstance();
 
-  tNFA_STATUS status;
+  tNFA_STATUS status = NFA_STATUS_OK;
   int rVal = 1;
 
   do {
@@ -631,6 +590,23 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
           << StringPrintf("%s: ndef detection timeout; break", __func__);
       rVal = STATUS_CODE_TARGET_LOST;
       break;
+    }
+    if ((sCurrentRfInterface == NFA_INTERFACE_FRAME) &&
+        (NFC_GetNCIVersion() >= NCI_VERSION_2_0)) {
+      {
+        SyncEventGuard g3(sReconnectEvent);
+        if (sCurrentActivatedProtocl == NFA_PROTOCOL_T2T) {
+          status = NFA_SendRawFrame(RW_TAG_SLP_REQ, sizeof(RW_TAG_SLP_REQ), 0);
+        } else if (sCurrentActivatedProtocl == NFA_PROTOCOL_ISO_DEP) {
+          status = NFA_SendRawFrame(RW_DESELECT_REQ,
+                                    sizeof(RW_DESELECT_REQ), 0);
+        }
+        sReconnectEvent.wait(4);
+        if (status != NFA_STATUS_OK) {
+          LOG(ERROR) << StringPrintf("%s: send error=%d", __func__, status);
+          break;
+        }
+      }
     }
 
     {
@@ -675,19 +651,37 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
           << StringPrintf("%s: select interface %u", __func__, rfInterface);
       gIsSelectingRfInterface = true;
       if (NFA_STATUS_OK !=
-          (status = NFA_Select(natTag.mTechHandles[0],
-                               natTag.mTechLibNfcTypes[0], rfInterface))) {
+          (status = NFA_Select(natTag.mTechHandles[sCurrentConnectedHandle],
+                               natTag.mTechLibNfcTypes[sCurrentConnectedHandle],
+                               rfInterface))) {
         LOG(ERROR) << StringPrintf("%s: NFA_Select failed, status = %d",
                                    __func__, status);
         break;
       }
 
       sConnectOk = false;
-      if (sReconnectEvent.wait(1000) == false)  // if timeout occured
+      if (sReconnectEvent.wait(1000) == false)  // if timeout occurred
       {
         LOG(ERROR) << StringPrintf("%s: timeout waiting for select", __func__);
         break;
       }
+    }
+
+    /*Retry logic in case of core Generic error while selecting a tag*/
+    if (sConnectOk == false) {
+      LOG(ERROR) << StringPrintf("%s: waiting for Card to be activated",
+                                 __func__);
+      int retry = 0;
+      sConnectWaitingForComplete = JNI_TRUE;
+      do {
+        SyncEventGuard reselectEvent(sReconnectEvent);
+        if (sReconnectEvent.wait(500) == false) {  // if timeout occurred
+          LOG(ERROR) << StringPrintf("%s: timeout ", __func__);
+        }
+        retry++;
+        LOG(ERROR) << StringPrintf("%s: waiting for Card to be activated %x %x",
+                                   __func__, retry, sConnectOk);
+      } while (sConnectOk == false && retry < 3);
     }
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
@@ -728,10 +722,11 @@ static int reSelect(tNFA_INTF_TYPE rfInterface, bool fSwitchIfNeeded) {
 static bool switchRfInterface(tNFA_INTF_TYPE rfInterface) {
   NfcTag& natTag = NfcTag::getInstance();
 
-  if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_ISO_DEP) {
-    DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: protocol: %d not ISO_DEP, do nothing", __func__,
-                        natTag.mTechLibNfcTypes[0]);
+  if (sCurrentConnectedTargetProtocol != NFC_PROTOCOL_ISO_DEP &&
+      sCurrentConnectedTargetProtocol != NFC_PROTOCOL_MIFARE) {
+    DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+        "%s: protocol: %d not ISO_DEP and not Mifare, do nothing", __func__,
+        natTag.mTechLibNfcTypes[0]);
     return true;
   }
 
@@ -854,14 +849,6 @@ void nativeNfcTag_doTransceiveStatus(tNFA_STATUS status, uint8_t* buf,
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s: data len=%d", __func__, bufLen);
 
-  if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-      legacy_mfc_reader) {
-    if (EXTNS_GetCallBackFlag() == FALSE) {
-      EXTNS_MfcCallBack(buf, bufLen);
-      return;
-    }
-  }
-
   if (!sWaitingForTransceive) {
     LOG(ERROR) << StringPrintf("%s: drop data", __func__);
     return;
@@ -945,14 +932,8 @@ static jbyteArray nativeNfcTag_doTransceive(JNIEnv* e, jobject o,
       sRxDataStatus = NFA_STATUS_OK;
       sRxDataBuffer.clear();
 
-      if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-          legacy_mfc_reader) {
-        status = EXTNS_MfcTransceive(buf, bufLen);
-      } else {
-        status = NFA_SendRawFrame(buf, bufLen,
-                                  NFA_DM_DEFAULT_PRESENCE_CHECK_START_DELAY);
-      }
-
+      status = NFA_SendRawFrame(buf, bufLen,
+                                NFA_DM_DEFAULT_PRESENCE_CHECK_START_DELAY);
       if (status != NFA_STATUS_OK) {
         LOG(ERROR) << StringPrintf("%s: fail send; error=%d", __func__, status);
         break;
@@ -998,15 +979,8 @@ static jbyteArray nativeNfcTag_doTransceive(JNIEnv* e, jobject o,
         uint8_t* transData = (uint8_t*)sRxDataBuffer.data();
         bool doReconnect = false;
 
-        if (legacy_mfc_reader) {
-          doReconnect = (EXTNS_CheckMfcResponse(&transData, &transDataLen) ==
-                         NFCSTATUS_FAILED)
-                            ? true
-                            : false;
-        } else {
-          doReconnect =
-              ((transDataLen == 1) && (transData[0] != 0x00)) ? true : false;
-        }
+        doReconnect =
+            ((transDataLen == 1) && (transData[0] != 0x00)) ? true : false;
 
         if (doReconnect) {
           nativeNfcTag_doReconnect(e, o);
@@ -1015,10 +989,10 @@ static jbyteArray nativeNfcTag_doTransceive(JNIEnv* e, jobject o,
             result.reset(e->NewByteArray(transDataLen));
             if (result.get() != NULL) {
               e->SetByteArrayRegion(result.get(), 0, transDataLen,
-                                    (const jbyte*)transData);
+                                  (const jbyte*)transData);
             } else
-              LOG(ERROR) << StringPrintf(
-                  "%s: Failed to allocate java byte array", __func__);
+              LOG(ERROR) << StringPrintf("%s: Failed to allocate java byte array",
+                                       __func__);
           }
         }
       } else {
@@ -1210,12 +1184,7 @@ static jint nativeNfcTag_doCheckNdef(JNIEnv* e, jobject o, jintArray ndefInfo) {
       << StringPrintf("%s: try NFA_RwDetectNDef", __func__);
   sCheckNdefWaitingForComplete = JNI_TRUE;
 
-  if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-      legacy_mfc_reader) {
-    status = EXTNS_MfcCheckNDef();
-  } else {
-    status = NFA_RwDetectNDef();
-  }
+  status = NFA_RwDetectNDef();
 
   if (status != NFA_STATUS_OK) {
     LOG(ERROR) << StringPrintf("%s: NFA_RwDetectNDef failed, status = 0x%X",
@@ -1365,15 +1334,6 @@ static jboolean nativeNfcTag_doPresenceCheck(JNIEnv*, jobject) {
         << StringPrintf("%s: tag already deactivated", __func__);
     return JNI_FALSE;
   }
-  if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-      legacy_mfc_reader) {
-    status = EXTNS_MfcPresenceCheck();
-    if (status == NFCSTATUS_SUCCESS) {
-      return (NFCSTATUS_SUCCESS == EXTNS_GetPresenceCheckStatus()) ? JNI_TRUE
-                                                                   : JNI_FALSE;
-    }
-  }
-
   {
     SyncEventGuard guard(sPresenceCheckEvent);
     status =
@@ -1416,8 +1376,8 @@ static jboolean nativeNfcTag_doIsNdefFormatable(JNIEnv* e, jobject o,
   } else if (NFA_PROTOCOL_T3T == protocol) {
     isFormattable = NfcTag::getInstance().isFelicaLite() ? JNI_TRUE : JNI_FALSE;
   } else if (NFA_PROTOCOL_T2T == protocol) {
-    isFormattable = (NfcTag::getInstance().isMifareUltralight() |
-                     NfcTag::getInstance().isInfineonMyDMove() |
+    isFormattable = (NfcTag::getInstance().isMifareUltralight() ||
+                     NfcTag::getInstance().isInfineonMyDMove() ||
                      NfcTag::getInstance().isKovioType2Tag())
                         ? JNI_TRUE
                         : JNI_FALSE;
@@ -1486,55 +1446,6 @@ static jboolean nativeNfcTag_doIsIsoDepNdefFormatable(JNIEnv* e, jobject o,
 
 /*******************************************************************************
 **
-** Function:        nativeNfcTag_makeMifareNdefFormat
-**
-** Description:     Format a mifare classic tag so it can store NDEF message.
-**                  e: JVM environment.
-**                  o: Java object.
-**                  key: Key to acces tag.
-**                  keySize: size of Key.
-**
-** Returns:         True if ok.
-**
-*******************************************************************************/
-static jboolean nativeNfcTag_makeMifareNdefFormat(JNIEnv* e, jobject o,
-                                                  uint8_t* key,
-                                                  uint32_t keySize) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", __func__);
-  tNFA_STATUS status = NFA_STATUS_OK;
-
-  status = nativeNfcTag_doReconnect(e, o);
-  if (status != NFA_STATUS_OK) {
-    DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: reconnect error, status=%u", __func__, status);
-    return JNI_FALSE;
-  }
-
-  if (0 != sem_init(&sFormatSem, 0, 0)) {
-    LOG(ERROR) << StringPrintf("%s: semaphore creation failed (errno=0x%08x)",
-                               __func__, errno);
-    return JNI_FALSE;
-  }
-  sFormatOk = false;
-
-  status = EXTNS_MfcFormatTag(key, keySize);
-
-  if (status == NFA_STATUS_OK) {
-    DLOG_IF(INFO, nfc_debug_enabled)
-        << StringPrintf("%s: wait for completion", __func__);
-    sem_wait(&sFormatSem);
-    status = sFormatOk ? NFA_STATUS_OK : NFA_STATUS_FAILED;
-  } else {
-    LOG(ERROR) << StringPrintf("%s: error status=%u", __func__, status);
-  }
-
-  sem_destroy(&sFormatSem);
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: exit", __func__);
-  return (status == NFA_STATUS_OK) ? JNI_TRUE : JNI_FALSE;
-}
-
-/*******************************************************************************
-**
 ** Function:        nativeNfcTag_doNdefFormat
 **
 ** Description:     Format a tag so it can store NDEF message.
@@ -1554,21 +1465,6 @@ static jboolean nativeNfcTag_doNdefFormat(JNIEnv* e, jobject o, jbyteArray) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
         "%s: tag already deactivated(no need to format)", __func__);
     return JNI_FALSE;
-  }
-
-  if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-      legacy_mfc_reader) {
-    static uint8_t mfc_key1[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    static uint8_t mfc_key2[6] = {0xD3, 0xF7, 0xD3, 0xF7, 0xD3, 0xF7};
-    jboolean result;
-
-    result =
-        nativeNfcTag_makeMifareNdefFormat(e, o, mfc_key1, sizeof(mfc_key1));
-    if (result == JNI_FALSE) {
-      result =
-          nativeNfcTag_makeMifareNdefFormat(e, o, mfc_key2, sizeof(mfc_key2));
-    }
-    return result;
   }
 
   if (0 != sem_init(&sFormatSem, 0, 0)) {
@@ -1619,64 +1515,6 @@ void nativeNfcTag_doMakeReadonlyResult(tNFA_STATUS status) {
 
 /*******************************************************************************
 **
-** Function:        nativeNfcTag_makeMifareReadonly
-**
-** Description:     Make the mifare classic tag read-only.
-**                  e: JVM environment.
-**                  o: Java object.
-**                  key: Key to access the tag.
-**                  keySize: size of Key.
-**
-** Returns:         True if ok.
-**
-*******************************************************************************/
-static jboolean nativeNfcTag_makeMifareReadonly(JNIEnv* e, jobject o,
-                                                uint8_t* key, int32_t keySize) {
-  jboolean result = JNI_FALSE;
-  tNFA_STATUS status = NFA_STATUS_OK;
-
-  sMakeReadonlyStatus = NFA_STATUS_FAILED;
-
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
-
-  /* Create the make_readonly semaphore */
-  if (sem_init(&sMakeReadonlySem, 0, 0) == -1) {
-    LOG(ERROR) << StringPrintf(
-        "%s: Make readonly semaphore creation failed (errno=0x%08x)", __func__,
-        errno);
-    return JNI_FALSE;
-  }
-
-  sMakeReadonlyWaitingForComplete = JNI_TRUE;
-
-  status = nativeNfcTag_doReconnect(e, o);
-  if (status != NFA_STATUS_OK) {
-    goto TheEnd;
-  }
-
-  status = EXTNS_MfcSetReadOnly(key, keySize);
-  if (status != NFA_STATUS_OK) {
-    goto TheEnd;
-  }
-  sem_wait(&sMakeReadonlySem);
-
-  if (sMakeReadonlyStatus == NFA_STATUS_OK) {
-    result = JNI_TRUE;
-  }
-
-TheEnd:
-  /* Destroy semaphore */
-  if (sem_destroy(&sMakeReadonlySem)) {
-    LOG(ERROR) << StringPrintf(
-        "%s: Failed to destroy read_only semaphore (errno=0x%08x)", __func__,
-        errno);
-  }
-  sMakeReadonlyWaitingForComplete = JNI_FALSE;
-  return result;
-}
-
-/*******************************************************************************
-**
 ** Function:        nativeNfcTag_doMakeReadonly
 **
 ** Description:     Make the tag read-only.
@@ -1692,18 +1530,6 @@ static jboolean nativeNfcTag_doMakeReadonly(JNIEnv* e, jobject o, jbyteArray) {
   tNFA_STATUS status;
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s", __func__);
-
-  if (sCurrentConnectedTargetProtocol == NFC_PROTOCOL_MIFARE &&
-      legacy_mfc_reader) {
-    static uint8_t mfc_key1[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    static uint8_t mfc_key2[6] = {0xD3, 0xF7, 0xD3, 0xF7, 0xD3, 0xF7};
-    result = nativeNfcTag_makeMifareReadonly(e, o, mfc_key1, sizeof(mfc_key1));
-    if (result == JNI_FALSE) {
-      result =
-          nativeNfcTag_makeMifareReadonly(e, o, mfc_key2, sizeof(mfc_key2));
-    }
-    return result;
-  }
 
   /* Create the make_readonly semaphore */
   if (sem_init(&sMakeReadonlySem, 0, 0) == -1) {
@@ -1770,9 +1596,6 @@ void nativeNfcTag_registerNdefTypeHandler() {
   sNdefTypeHandlerHandle = NFA_HANDLE_INVALID;
   NFA_RegisterNDefTypeHandler(TRUE, NFA_TNF_DEFAULT, (uint8_t*)"", 0,
                               ndefHandlerCallback);
-  if (legacy_mfc_reader) {
-    EXTNS_MfcRegisterNDefTypeHandler(ndefHandlerCallback);
-  }
 }
 
 /*******************************************************************************

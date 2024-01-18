@@ -1,4 +1,3 @@
-// START system version
 cc_library_static {
     name: "libstnfc_jni",
 
@@ -22,7 +21,9 @@ cc_library_static {
         "NativeP2pDevice.cpp",
         "PeerToPeer.cpp",
         "RouteDataSet.cpp",
-        "PowerSwitch.cpp"
+        "PowerSwitch.cpp",
+        "NfcDta.cpp",
+        "NfcStatsUtil.cpp"
 		],
 
     export_include_dirs :
@@ -31,7 +32,6 @@ cc_library_static {
     ],
 
     shared_libs: [
-        "libandroidicu",
         "libnativehelper",
         "libcutils",
         "libutils",
@@ -39,6 +39,7 @@ cc_library_static {
         "libstnfc-nci",
         "libchrome",
         "libbase",
+        "libstatslog_nfc_st",
     ],
 
     static_libs: ["libxml2"],
@@ -50,7 +51,10 @@ cc_library_static {
 
     product_variables: {
         debuggable: {
-            cflags: ["-DDCHECK_ALWAYS_ON"],
+            cflags: [
+                "-DDCHECK_ALWAYS_ON",
+                "-DDTA_ENABLED"
+            ],
         },
     },
     sanitize: {
@@ -74,7 +78,6 @@ cc_library_static {
       ],
       shared_libs : [
         "libnativehelper",
-        "libandroidicu",
         "libcutils",
         "libutils",
         "liblog",
@@ -118,60 +121,3 @@ cc_library_static {
       ],
 
 }
-// END system version
-// START vendor version
-cc_library_static {
-      name: "nfc_jni_files_for_factory_vendor",
-      proprietary : true,
-      owner: "st",
-      static_libs : [
-          "libstnfc-nci-vendor",
-          "libstnfcutils-vendor",
-          "nfc_nci.st21nfc.static",
-          "libxml2",
-      ],
-      shared_libs : [
-        "libcutils",
-        "libutils",
-        "liblog",
-        "libchrome",
-        "libbase",
-      ],
-
-      export_include_dirs :
-      [
-        ".",
-      ],
-
-      header_libs : [
-        "jni_headers",
-        "libhardware_headers",
-      ],
-
-      cflags :
-      [
-        "-DST21NFC",
-        "-DST21NFC_DTA",
-        "-Wall",
-        "-Werror",
-        "-Wextra",
-        "-Wno-unused-parameter",
-        "-fvisibility=hidden",
-      ],
-
-      srcs :
-      [
-        "CondVar.cpp",
-        "DataQueue.cpp",
-        "IntervalTimer.cpp",
-        "Mutex.cpp",
-        "NativeLlcpConnectionlessSocket.cpp",
-        "NativeLlcpServiceSocket.cpp",
-        "NativeLlcpSocket.cpp",
-        "NativeP2pDevice.cpp",
-        "PeerToPeer.cpp",
-        "RouteDataSet.cpp",
-      ],
-
-}
-// END vendor version

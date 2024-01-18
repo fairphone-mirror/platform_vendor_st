@@ -15,12 +15,11 @@
  *  limitations under the License.
  *
  ******************************************************************************/
+#include <android-base/stringprintf.h>
+#include <base/logging.h>
 #include <errno.h>
 #include <malloc.h>
 #include <pthread.h> /* must be 1st header defined  */
-
-#include <android-base/stringprintf.h>
-#include <base/logging.h>
 
 #include "gki_int.h"
 
@@ -43,8 +42,7 @@ extern bool nfc_debug_enabled;
 
 #endif
 
-/* Define the structure that holds the GKI variables
- */
+/* Define the structure that holds the GKI variables */
 tGKI_CB gki_cb;
 
 #define NANOSEC_PER_MILLISEC (1000000)
@@ -133,6 +131,9 @@ void GKI_init(void) {
 #endif
   p_os = &gki_cb.os;
   pthread_mutex_init(&p_os->GKI_mutex, &attr);
+#ifdef ST21NFC
+  pthread_mutexattr_destroy(&attr);
+#endif
   /* pthread_mutex_init(&GKI_sched_mutex, NULL); */
   /* pthread_mutex_init(&thread_delay_mutex, NULL); */ /* used in GKI_delay */
   /* pthread_cond_init (&thread_delay_cond, NULL); */
@@ -161,8 +162,7 @@ void GKI_init(void) {
 **
 *******************************************************************************/
 uint32_t GKI_get_os_tick_count(void) {
-  /* TODO - add any OS specific code here
-   **/
+  /* TODO - add any OS specific code here */
   return (gki_cb.com.OSTicks);
 }
 
@@ -310,6 +310,9 @@ void GKI_shutdown(void) {
    * GKI_exception problem due to btu->hci sleep request events  */
   for (task_id = GKI_MAX_TASKS; task_id > 0; task_id--) {
     if (gki_cb.com.OSRdyTbl[task_id - 1] != TASK_DEAD) {
+#ifdef ST21NFC
+      gki_cb.com.OSRdyTbl[task_id - 1] = TASK_DEAD;
+#endif
       /* paranoi settings, make sure that we do not execute any mailbox events
        */
       gki_cb.com.OSWaitEvt[task_id - 1] &=
@@ -317,17 +320,26 @@ void GKI_shutdown(void) {
             TASK_MBOX_3_EVT_MASK);
       GKI_send_event(task_id - 1, EVENT_MASK(GKI_SHUTDOWN_EVT));
 
+      if (((task_id - 1) == BTU_TASK)) {
+        gki_cb.com.system_tick_running = false;
+        *p_run_cond = GKI_TIMER_TICK_EXIT_COND; /* stop system tick */
+      }
 #if (FALSE == GKI_PTHREAD_JOINABLE)
       i = 0;
 
       while ((gki_cb.com.OSWaitEvt[task_id - 1] != 0) && (++i < 10))
         usleep(100 * 1000);
 #else
-      /* wait for proper Arnold Schwarzenegger task state */
-      result = pthread_join(gki_cb.os.thread_id[task_id - 1], NULL);
-      if (result < 0) {
-        DLOG_IF(INFO, nfc_debug_enabled)
-            << StringPrintf("FAILED: result: %d", result);
+      /* Skip BTU_TASK due to BTU_TASK is used for GKI_run() and it terminates
+       * after GKI_shutdown().
+       */
+      if ((task_id - 1) != BTU_TASK) {
+        /* wait for proper Arnold Schwarzenegger task state */
+        result = pthread_join(gki_cb.os.thread_id[task_id - 1], NULL);
+        if (result < 0) {
+          DLOG_IF(INFO, nfc_debug_enabled)
+              << StringPrintf("FAILED: result: %d", result);
+        }
       }
 #endif
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
@@ -353,7 +365,8 @@ void GKI_shutdown(void) {
 #endif
   oldCOnd = *p_run_cond;
   *p_run_cond = GKI_TIMER_TICK_EXIT_COND;
-  if (oldCOnd == GKI_TIMER_TICK_STOP_COND)
+  if (oldCOnd == GKI_TIMER_TICK_STOP_COND ||
+      oldCOnd == GKI_TIMER_TICK_EXIT_COND)
     pthread_cond_signal(&gki_cb.os.gki_timer_cond);
 
 #ifdef ST21NFC
@@ -546,7 +559,8 @@ void GKI_run(__attribute__((unused)) void* p_task_id) {
   pthread_mutex_unlock(&gki_cb.os.gki_end_mutex);
 #endif
 
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit", __func__);
+  gki_cb.com.OSWaitEvt[BTU_TASK] = 0;
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s exit", __func__);
 }
 
 /*******************************************************************************
@@ -608,13 +622,29 @@ uint16_t GKI_wait(uint16_t flag, uint32_t timeout) {
 
   gki_pthread_info_t* p_pthread_info = &gki_pthread_info[rtask];
   if (p_pthread_info->pCond != nullptr && p_pthread_info->pMutex != nullptr) {
-    int ret;
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s; task=%i, pCond/pMutex = %p/%p", __func__, rtask,
                         p_pthread_info->pCond, p_pthread_info->pMutex);
-    ret = pthread_mutex_lock(p_pthread_info->pMutex);
-    ret = pthread_cond_signal(p_pthread_info->pCond);
-    ret = pthread_mutex_unlock(p_pthread_info->pMutex);
+#ifdef ST21NFC
+    if (pthread_mutex_lock(p_pthread_info->pMutex) != 0) {
+      LOG(ERROR) << StringPrintf("%s; Could not lock mutex", __func__);
+      return EVENT_MASK(GKI_SHUTDOWN_EVT);
+    }
+    if (pthread_cond_signal(p_pthread_info->pCond) != 0) {
+      LOG(ERROR) << StringPrintf("%s; Error calling pthread_cond_signal()",
+                                 __func__);
+      (void)pthread_mutex_unlock(p_pthread_info->pMutex);
+      return EVENT_MASK(GKI_SHUTDOWN_EVT);
+    }
+    if (pthread_mutex_unlock(p_pthread_info->pMutex) != 0) {
+      LOG(ERROR) << StringPrintf("%s; Error unlocking mutex", __func__);
+      return EVENT_MASK(GKI_SHUTDOWN_EVT);
+    }
+#else
+    pthread_mutex_lock(p_pthread_info->pMutex);
+    pthread_cond_signal(p_pthread_info->pCond);
+    pthread_mutex_unlock(p_pthread_info->pMutex);
+#endif
     p_pthread_info->pMutex = nullptr;
     p_pthread_info->pCond = nullptr;
   }
@@ -692,7 +722,11 @@ uint16_t GKI_wait(uint16_t flag, uint32_t timeout) {
     if (gki_cb.com.OSTaskQFirst[rtask][3])
       gki_cb.com.OSWaitEvt[rtask] |= TASK_MBOX_3_EVT_MASK;
 
+#ifdef ST21NFC
+    if (gki_cb.com.OSRdyTbl[rtask] == TASK_DEAD) {
+#else // ST21NFC
     if (gki_cb.com.OSWaitEvt[rtask] == EVENT_MASK(GKI_SHUTDOWN_EVT)) {
+#endif // ST21NFC
       gki_cb.com.OSWaitEvt[rtask] = 0;
       /* unlock thread_evt_mutex as pthread_cond_wait() does auto lock when cond
        * is met */
@@ -979,7 +1013,7 @@ int8_t* GKI_get_time_stamp(int8_t* tbuf) {
   static struct tms st;
   gki_cb.com.OSTicks = (uint32_t)times(&st);
 #else
-  gki_cb.com.OSTicks = (uint32_t)times(nullptr);
+  gki_cb.com.OSTicks = times(nullptr);
 #endif
   ms_time = GKI_TICKS_TO_MS(gki_cb.com.OSTicks);
   s_time = ms_time / 100; /* 100 Ticks per second */
@@ -1129,12 +1163,14 @@ void GKI_exit_task(uint8_t task_id) {
     return;
   }
   GKI_disable();
+#ifndef ST21NFC
   if (gki_cb.com.OSRdyTbl[task_id] == TASK_DEAD) {
     GKI_enable();
     LOG(WARNING) << StringPrintf("%s: task_id %d was already stopped.",
                                  __func__, task_id);
     return;
   }
+#endif
   gki_cb.com.OSRdyTbl[task_id] = TASK_DEAD;
 
   /* Destroy mutex and condition variable objects */

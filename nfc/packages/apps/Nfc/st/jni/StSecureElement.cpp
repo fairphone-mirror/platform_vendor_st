@@ -148,7 +148,7 @@ bool StSecureElement::initialize(nfc_jni_native_data* native) {
   mNfaHciHandle = NFA_HANDLE_INVALID;
 
   mNativeData = native;
-  mActualNumEe = MAX_NUM_EE;
+  mActualNumEe = NFA_EE_MAX_EE_SUPPORTED;
   mbNewEE = true;
   memset(mEeInfo, 0, sizeof(mEeInfo));
 
@@ -208,8 +208,10 @@ void StSecureElement::finalize() {
   mNumActivatedEe = 0;
   mIsPiping = false;
   memset(mEeInfo, 0, sizeof(mEeInfo));
+  gMutexEE.lock();
   sSecElem.mSeInfo.info[UICC_IDX].connected = false;
   sSecElem.mSeInfo.info[ESE_IDX].connected = false;
+  gMutexEE.unlock();
   sSecElem.abortWaits();
 }
 
@@ -226,11 +228,11 @@ void StSecureElement::finalize() {
 bool StSecureElement::getEeInfo() {
   static const char fn[] = "StSecureElement::getEeInfo";
   tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
-  tNFA_EE_INFO localEeInfo[MAX_NUM_EE];
+  tNFA_EE_INFO localEeInfo[NFA_EE_MAX_EE_SUPPORTED];
 
   // If mbNewEE is true then there is new EE info.
   if (mbNewEE) {
-    mActualNumEe = MAX_NUM_EE;
+    mActualNumEe = NFA_EE_MAX_EE_SUPPORTED;
     gMutexEE.lock();
     if ((nfaStat = NFA_EeGetInfo(&mActualNumEe, mEeInfo)) != NFA_STATUS_OK) {
       LOG(ERROR) << StringPrintf("%s; fail get info; error=0x%X", fn, nfaStat);
@@ -333,12 +335,12 @@ void StSecureElement::getHostList() {
  *******************************************************************************/
 bool StSecureElement::isSEConnected(int se_id) {
   static const char fn[] = "StSecureElement::isSEConnected";
-  uint8_t i;
+  int i;
   bool status = false;
 
   gMutexSEInfo.lock();
 
-  for (i = 0; i < (sizeof(mSeInfo.info) / sizeof(mSeInfo.info[0])); i++) {
+  for (i = 0; i < (int)(sizeof(mSeInfo.info) / sizeof(mSeInfo.info[0])); i++) {
     if ((mSeInfo.info[i].id == se_id) || (mSeInfo.info[i].nfceeId == se_id)) {
       status = mSeInfo.info[i].connected;
       gMutexSEInfo.unlock();
@@ -525,7 +527,7 @@ bool StSecureElement::connectEE() {
   LOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; enter, Active eSE ID(nfceeId): 0x%04x", fn, nfceeId);
 
-  android::stNfcManager_doSetNfceePowerAndLinkCtrl(NULL, NULL, true);
+  // android::stNfcManager_doSetNfceePowerAndLinkCtrl(NULL, NULL, true);
 
   // Check if and which APDU gate is available
   if (getApduSettings() == false) {
@@ -563,7 +565,13 @@ bool StSecureElement::connectEE() {
         retVal = false;
         goto TheEnd;
       }
-      mApduReadAtrEvent.wait();  // Wait for ATR value
+      // Wait for WTX value
+      if (mApduReadAtrEvent.wait(5000) == false) {
+        LOG(ERROR) << StringPrintf(
+            "%s; timeout getting ATR bytes from APDU gate", fn);
+        retVal = false;
+        goto TheEnd;
+      }
 
       mTxWaitingTime = DEFAULT_TX_WAITING_TIME;
 
@@ -592,7 +600,12 @@ bool StSecureElement::connectEE() {
         retVal = false;
         goto TheEnd;
       }
-      mApduReadAtrEvent.wait();  // Wait for WTX value
+      // Wait for WTX value
+      if (mApduReadAtrEvent.wait(5000) == false) {
+        LOG(ERROR) << StringPrintf(
+            "%s; timeout getting ATR bytes from APDU gate", fn);
+        retVal = false;
+      }
     }
   } else {
     LOG_IF(INFO, nfc_debug_enabled)
@@ -622,8 +635,8 @@ bool StSecureElement::disconnectEE(jint seID) {
   LOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; seID=0x%X; handle=0x%04x", fn, seID, eeHandle);
 
-  // Sent EVT_END_OF_APDU_TRANSFER to eSE => no answer awaited
-  android::stNfcManager_doSetNfceePowerAndLinkCtrl(NULL, NULL, false);
+  // // Sent EVT_END_OF_APDU_TRANSFER to eSE => no answer awaited
+  // android::stNfcManager_doSetNfceePowerAndLinkCtrl(NULL, NULL, false);
 
   mIsPiping = false;
   return true;
@@ -878,6 +891,7 @@ void StSecureElement::notifyEeStatus(tNFA_HANDLE eeHandle, uint8_t status) {
   tNFA_EE_INFO* pEE = sSecElem.findEeByHandle(eeHandle);
   if (pEE == nullptr) {
     LOG(ERROR) << StringPrintf("%s;pEE is NULL", fn);
+    gMutexEE.unlock();
     return;
   }
   tNFA_EE_INFO eeInfo = *pEE;
@@ -904,13 +918,10 @@ void StSecureElement::notifyEeStatus(tNFA_HANDLE eeHandle, uint8_t status) {
       eeInfo.ee_status = NFA_EE_STATUS_UNRESPONSIVE;
 
       if (((eeHandle & 0xFF) == 0x82) || ((eeHandle & 0xFF) == 0x86)) {
-        JNIEnv* e = NULL;
-        ScopedAttach attach(mNativeData->vm, &e);
         LOG(ERROR) << StringPrintf(
             "%s; Disable/Enable NFC service following eSE unrecoverable error",
             fn);
-        e->CallVoidMethod(mNativeData->manager,
-                          android::gCachedNfcManagerNotifyHwErrorReported);
+        NfcStExtensions::getInstance().triggerNfcRestart(true, false);
       }
     } else {
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; pEE is NULL", fn);
@@ -948,6 +959,34 @@ void StSecureElement::abortWaits() {
   {
     SyncEventGuard g(mHostListEvent);
     mHostListEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mTransceiveEvent);
+    mTransceiveEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mApduInfoEvent);
+    mApduInfoEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mApduReadAtrEvent);
+    mApduReadAtrEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mPowerCtrlEvent);
+    mPowerCtrlEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mSeActivationEvent);
+    mSeActivationEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mCreatePipeEvent);
+    mCreatePipeEvent.notifyOne();
+  }
+  {
+    SyncEventGuard g(mOpenPipeEvent);
+    mOpenPipeEvent.notifyOne();
   }
 }
 
@@ -1104,10 +1143,6 @@ void StSecureElement::nfaHciCallback(tNFA_HCI_EVT event,
       break;
 
     case NFA_HCI_EVENT_RCVD_EVT:
-      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-          "%s; NFA_HCI_EVENT_RCVD_EVT; code: 0x%X; pipe: 0x%X; data len: %u",
-          fn, eventData->rcvd_evt.evt_code, eventData->rcvd_evt.pipe,
-          eventData->rcvd_evt.evt_len);
       if (eventData->rcvd_evt.evt_code == NFA_HCI_EVT_POST_DATA) {
         LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
             "%s; NFA_HCI_EVENT_RCVD_EVT; NFA_HCI_EVT_POST_DATA", fn);
@@ -1157,7 +1192,8 @@ void StSecureElement::nfaHciCallback(tNFA_HCI_EVT event,
       } else if ((eventData->rcvd_evt.pipe == sSecElem.mEseApduPipeId) &&
                  (eventData->rcvd_evt.evt_code == EVT_TRANSMIT_DATA)) {
         LOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s; NFA_HCI_EVENT_RCVD_EVT; data from APDU pipe", fn);
+            "%s; NFA_HCI_EVENT_RCVD_EVT; data from APDU pipe (0x%x)", fn,
+            eventData->rcvd_evt.pipe);
         SyncEventGuard guard(sSecElem.mTransceiveEvent);
         sSecElem.mActualResponseSize =
             (eventData->rcvd_evt.evt_len > MAX_RESPONSE_SIZE)
@@ -1178,9 +1214,9 @@ void StSecureElement::nfaHciCallback(tNFA_HCI_EVT event,
         sSecElem.mAtrInfo.length = eventData->rcvd_evt.evt_len;
 
         for (int g = 0; g < eventData->rcvd_evt.evt_len; g++) {
-          LOG_IF(INFO, nfc_debug_enabled)
-              << StringPrintf("%s; eventData->rcvd_evt.p_evt_buf[%d] = 0x%x",
-                              fn, g, eventData->rcvd_evt.p_evt_buf[g]);
+          // LOG_IF(INFO, nfc_debug_enabled)
+          //     << StringPrintf("%s; eventData->rcvd_evt.p_evt_buf[%d] = 0x%x",
+          //                     fn, g, eventData->rcvd_evt.p_evt_buf[g]);
           sSecElem.mAtrInfo.data[g] = eventData->rcvd_evt.p_evt_buf[g];
         }
       }
@@ -1392,7 +1428,7 @@ bool StSecureElement::EnableSE(int seID, bool enable) {
       << StringPrintf("%s; enter; seID=0x%X enable = %d", fn, seID, enable);
 
   gMutexEE.lock();
-  tNFA_EE_INFO localEeInfo[MAX_NUM_EE];
+  tNFA_EE_INFO localEeInfo[NFA_EE_MAX_EE_SUPPORTED];
   memcpy(&localEeInfo, &mEeInfo, sizeof(mEeInfo));
   gMutexEE.unlock();
 
@@ -1596,20 +1632,20 @@ tNFA_STATUS StSecureElement::handleEnableSESeq(tNFA_EE_INFO* eeItem,
 
 /*******************************************************************************
  **
- ** Function:        retrieveHostList
+ ** Function:        retrieveHciHostList
  **
- ** Description:    retrieveHostLists from stack.
+ ** Description:    retrieveHciHostLists from stack.
  **                  connEvent: Event code.
  **                  eventData: Event data.
  **
  ** Returns:         None
  **
  *******************************************************************************/
-int StSecureElement::retrieveHostList(uint8_t* ptrHostList, uint8_t* ptrInfo) {
-  static const char fn[] = "StSecureElement::retrieveHostList()";
+int StSecureElement::retrieveHciHostList(uint8_t* ptrHostList, uint8_t* ptrInfo) {
+  static const char fn[] = "StSecureElement::retrieveHciHostList()";
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", fn);
   int i, idx = 0;
-  uint8_t lActualNumEe = MAX_NUM_EE;
+  uint8_t lActualNumEe = NFA_EE_MAX_EE_SUPPORTED;
 
   tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
   gMutexEE.lock();
@@ -1624,6 +1660,39 @@ int StSecureElement::retrieveHostList(uint8_t* ptrHostList, uint8_t* ptrInfo) {
       ptrInfo[idx] = mEeInfo[i].ee_status;
       idx++;
     }
+  }
+  gMutexEE.unlock();
+  return idx;
+}
+
+/*******************************************************************************
+ **
+ ** Function:        retrieveHostList
+ **
+ ** Description:    retrieveHostList from stack.
+ **                  connEvent: Event code.
+ **                  eventData: Event data.
+ **
+ ** Returns:         None
+ **
+ *******************************************************************************/
+int StSecureElement::retrieveHostList(uint8_t* ptrHostList, uint8_t* ptrInfo) {
+  static const char fn[] = "StSecureElement::retrieveHciHostList()";
+  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter", fn);
+  int i, idx = 0;
+  uint8_t lActualNumEe = NFA_EE_MAX_EE_SUPPORTED;
+
+  tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
+  gMutexEE.lock();
+  if ((nfaStat = NFA_EeGetInfo(&lActualNumEe, mEeInfo)) != NFA_STATUS_OK) {
+    LOG(ERROR) << StringPrintf("%s; fail get info; error=0x%X", fn, nfaStat);
+    gMutexEE.unlock();
+    return 0;
+  }
+  for (i = 0; i < lActualNumEe; i++) {
+    ptrHostList[idx] = mEeInfo[i].ee_handle & ~NFA_HANDLE_GROUP_EE;
+    ptrInfo[idx] = mEeInfo[i].ee_status;
+    idx++;
   }
   gMutexEE.unlock();
   return idx;
@@ -1655,7 +1724,7 @@ uint8_t StSecureElement::getActiveNfcee(uint8_t defaultNfceeId) {
 
   tNFA_STATUS nfaStat = NFA_STATUS_FAILED;
 
-  mActualNumEe = MAX_NUM_EE;
+  mActualNumEe = NFA_EE_MAX_EE_SUPPORTED;
 
   gMutexEE.lock();
   if ((nfaStat = NFA_EeGetInfo(&mActualNumEe, mEeInfo)) != NFA_STATUS_OK) {
@@ -1663,7 +1732,7 @@ uint8_t StSecureElement::getActiveNfcee(uint8_t defaultNfceeId) {
     mActualNumEe = 0;
   }
 
-  tNFA_EE_INFO localEeInfo[MAX_NUM_EE];
+  tNFA_EE_INFO localEeInfo[NFA_EE_MAX_EE_SUPPORTED];
   memcpy(&localEeInfo, &mEeInfo, sizeof(mEeInfo));
 
   gMutexEE.unlock();
@@ -1740,7 +1809,7 @@ uint8_t StSecureElement::getSENfceeId(uint8_t host_id) {
   uint8_t nfceeId = 0xff;
 
   gMutexEE.lock();
-  tNFA_EE_INFO localEeInfo[MAX_NUM_EE];
+  tNFA_EE_INFO localEeInfo[NFA_EE_MAX_EE_SUPPORTED];
   memcpy(&localEeInfo, &mEeInfo, sizeof(mEeInfo));
   gMutexEE.unlock();
 
@@ -1797,13 +1866,13 @@ uint8_t StSecureElement::getConnectedNfceeId(uint8_t id) {
   // If DH or unvalid value, use HCE
   uint8_t nciId = 0x00;
   uint8_t i;
-  uint8_t nfceeid[3];
-  uint8_t conInfo[3];
-  uint8_t num = retrieveHostList(nfceeid, conInfo);
+  uint8_t nfceeid[NFA_EE_MAX_EE_SUPPORTED];
+  uint8_t conInfo[NFA_EE_MAX_EE_SUPPORTED];
+  uint8_t num = retrieveHciHostList(nfceeid, conInfo);
 
   switch (id) {
     case 0x10:
-      // retrieveHostList filters out NDEF-NFCEE; we just assume it is
+      // retrieveHciHostList filters out NDEF-NFCEE; we just assume it is
       // connected.
       nciId = 0x10;
       break;

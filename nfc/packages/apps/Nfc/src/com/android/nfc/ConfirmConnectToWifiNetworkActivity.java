@@ -1,3 +1,18 @@
+/*
+ * Copyright (C) 2018 ST Microelectronics S.A.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
 package com.android.nfc;
 
 import android.app.Activity;
@@ -33,19 +48,15 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
                 intent.getParcelableExtra(NfcWifiProtectedSetup.EXTRA_WIFI_CONFIG);
 
         String printableSsid = mCurrentWifiConfiguration.getPrintableSsid();
-
-        mAlertDialog =
-                new AlertDialog.Builder(this, R.style.DialogAlertDayNight)
-                        .setTitle(R.string.title_connect_to_network)
-                        .setMessage(
-                                String.format(
-                                        getResources()
-                                                .getString(R.string.prompt_connect_to_network),
-                                        printableSsid))
-                        .setOnDismissListener(this)
-                        .setNegativeButton(com.android.internal.R.string.cancel, null)
-                        .setPositiveButton(R.string.wifi_connect, null)
-                        .create();
+        mAlertDialog = new AlertDialog.Builder(this, R.style.DialogAlertDayNight)
+                .setTitle(R.string.title_connect_to_network)
+                .setMessage(
+                        String.format(getResources().getString(R.string.prompt_connect_to_network),
+                        printableSsid))
+                .setOnDismissListener(this)
+                .setNegativeButton(com.android.internal.R.string.cancel, null)
+                .setPositiveButton(R.string.wifi_connect, null)
+                .create();
 
         mEnableWifiInProgress = false;
         mHandler = new Handler();
@@ -61,9 +72,10 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
         mAlertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(this);
     }
 
+
     @Override
     public void onClick(View v) {
-        WifiManager wifiManager = (WifiManager) getSystemService(Context.WIFI_SERVICE);
+        WifiManager wifiManager = getSystemService(WifiManager.class);
 
         if (!isChangeWifiStateGranted()) {
             showFailToast();
@@ -71,17 +83,15 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
             wifiManager.setWifiEnabled(true);
             mEnableWifiInProgress = true;
 
-            mHandler.postDelayed(
-                    new Runnable() {
-                        @Override
-                        public void run() {
-                            if (getAndClearEnableWifiInProgress()) {
-                                showFailToast();
-                                ConfirmConnectToWifiNetworkActivity.this.finish();
-                            }
-                        }
-                    },
-                    ENABLE_WIFI_TIMEOUT_MILLIS);
+            mHandler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (getAndClearEnableWifiInProgress()) {
+                        showFailToast();
+                        ConfirmConnectToWifiNetworkActivity.this.finish();
+                    }
+                }
+            }, ENABLE_WIFI_TIMEOUT_MILLIS);
 
         } else {
             doConnect(wifiManager);
@@ -91,12 +101,9 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
     }
 
     private boolean isChangeWifiStateGranted() {
-        AppOpsManager appOps = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
-        int modeChangeWifiState =
-                appOps.checkOpNoThrow(
-                        AppOpsManager.OP_CHANGE_WIFI_STATE,
-                        Binder.getCallingUid(),
-                        getPackageName());
+        AppOpsManager appOps = getSystemService(AppOpsManager.class);
+        int modeChangeWifiState = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_CHANGE_WIFI_STATE,
+                                                        Binder.getCallingUid(), getPackageName());
         return modeChangeWifiState == AppOpsManager.MODE_ALLOWED;
     }
 
@@ -108,16 +115,12 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
             showFailToast();
         } else {
 
-            wifiManager.connect(
-                    networkId,
+            wifiManager.connect(networkId,
                     new WifiManager.ActionListener() {
                         @Override
                         public void onSuccess() {
-                            Toast.makeText(
-                                            ConfirmConnectToWifiNetworkActivity.this,
-                                            R.string.status_wifi_connected,
-                                            Toast.LENGTH_SHORT)
-                                    .show();
+                            Toast.makeText(ConfirmConnectToWifiNetworkActivity.this,
+                                    R.string.status_wifi_connected, Toast.LENGTH_SHORT).show();
                         }
 
                         @Override
@@ -129,12 +132,10 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
         finish();
     }
 
+
     private void showFailToast() {
-        Toast.makeText(
-                        ConfirmConnectToWifiNetworkActivity.this,
-                        R.string.status_unable_to_connect,
-                        Toast.LENGTH_SHORT)
-                .show();
+        Toast.makeText(ConfirmConnectToWifiNetworkActivity.this,
+                R.string.status_unable_to_connect, Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -144,6 +145,7 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
         }
     }
 
+
     @Override
     protected void onDestroy() {
         mAlertDialog.dismiss();
@@ -151,30 +153,28 @@ public class ConfirmConnectToWifiNetworkActivity extends Activity
         super.onDestroy();
     }
 
-    private final BroadcastReceiver mBroadcastReceiver =
-            new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    String action = intent.getAction();
-                    if (action.equals(WifiManager.WIFI_STATE_CHANGED_ACTION)) {
-                        int wifiState = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, 0);
-                        if (mCurrentWifiConfiguration != null
-                                && wifiState == WifiManager.WIFI_STATE_ENABLED) {
-                            if (getAndClearEnableWifiInProgress()) {
-                                doConnect(
-                                        (WifiManager)
-                                                ConfirmConnectToWifiNetworkActivity.this
-                                                        .getSystemService(Context.WIFI_SERVICE));
-                            }
-                        }
+    private final BroadcastReceiver mBroadcastReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (action.equals(WifiManager.WIFI_STATE_CHANGED_ACTION)) {
+                int wifiState = intent.getIntExtra(WifiManager.EXTRA_WIFI_STATE, 0);
+                if (mCurrentWifiConfiguration != null
+                        && wifiState == WifiManager.WIFI_STATE_ENABLED) {
+                    if (getAndClearEnableWifiInProgress()) {
+                        doConnect(
+                                ConfirmConnectToWifiNetworkActivity.this
+                                        .getSystemService(WifiManager.class));
                     }
                 }
-            };
+            }
+        }
+    };
 
     private boolean getAndClearEnableWifiInProgress() {
         boolean enableWifiInProgress;
 
-        synchronized (this) {
+        synchronized (this)  {
             enableWifiInProgress = mEnableWifiInProgress;
             mEnableWifiInProgress = false;
         }

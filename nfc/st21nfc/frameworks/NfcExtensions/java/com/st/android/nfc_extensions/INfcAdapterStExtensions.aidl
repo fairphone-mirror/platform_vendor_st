@@ -1,5 +1,5 @@
 /*
- *  Copyright (C) 2013 ST Microelectronics S.A.
+ * Copyright (C) 2013 ST Microelectronics S.A.
  *
  *  Licensed under the Apache License, Version 2.0 (the "License");
  *  you may not use this file except in compliance with the License.
@@ -15,7 +15,6 @@
  *
  *  Provide extensions for the ST implementation of the NFC stack
  */
-
 package com.st.android.nfc_extensions;
 
 import com.st.android.nfc_extensions.ByteArray;
@@ -23,6 +22,7 @@ import com.st.android.nfc_extensions.INfcSettingsAdapter;
 import com.st.android.nfc_extensions.INfcWalletAdapter;
 import com.st.android.nfc_extensions.INfcChargingAdapter;
 import com.st.android.nfc_extensions.INfcStExtensionsRestartCb;
+import com.st.android.nfc_extensions.INfcNdefNfceeAdapter;
 
 /**
   * {@hide}
@@ -91,4 +91,6 @@ interface INfcAdapterStExtensions {
 
     void registerNfcStackRestartCb(INfcStExtensionsRestartCb cb);
     void unregisterNfcStackRestartCb();
+
+    INfcNdefNfceeAdapter getNfcNdefNfceeAdapterInterface();
 }

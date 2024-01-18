@@ -26,9 +26,8 @@
 #endif
 
 /* Include common GKI definitions used by this platform */
-#include "gki_target.h"
-
 #include "bt_types.h" /* This must be defined AFTER buildcfg.h */
+#include "gki_target.h"
 
 #ifndef USERIAL_DEBUG
 #define USERIAL_DEBUG FALSE
@@ -200,7 +199,7 @@
 #ifdef ST21NFC
 #define NFC_CMD_CMPL_TIMEOUT 5
 #else
-#define NFC_CMD_CMPL_TIMEOUT 10
+#define NFC_CMD_CMPL_TIMEOUT 2
 #endif
 #endif
 
@@ -332,18 +331,16 @@
 #endif
 
 /* CE Type 4 Tag, Frame Waiting time Integer */
-#ifndef CE_T4T_ISO_DEP_FWI
 #ifndef ST21NFC
+#ifndef CE_T4T_ISO_DEP_FWI
 #define CE_T4T_ISO_DEP_FWI 7
-#else
+#endif
+#else // ST21NFC
 #define CE_T4T_LI_A_RATS 0x70
-#endif
-#endif
-/* ST-NFC - Begin */
 #ifndef RW_CI_TOUT_RESP
 #define RW_CI_TOUT_RESP 1000
 #endif
-/* ST-NFC - End */
+#endif // ST21NFC
 
 /* RW Type 4 Tag timeout for each API call, in ms */
 #ifndef RW_T4T_TOUT_RESP
@@ -563,7 +560,11 @@
 #endif
 
 #ifndef NFA_HCI_MAX_HOST_IN_NETWORK
+#ifndef ST21NFC
 #define NFA_HCI_MAX_HOST_IN_NETWORK 0x06
+#else
+#define NFA_HCI_MAX_HOST_IN_NETWORK (NFA_EE_MAX_EE_SUPPORTED + 2)
+#endif
 #endif
 
 /* Max number of Application that can be registered to NFA-HCI */
@@ -632,6 +633,12 @@
 #define NFA_DM_DISC_TIMEOUT_KOVIO_PRESENCE_CHECK (1000)
 #endif
 
+#ifdef ST21NFC
+#ifndef NFA_DM_DISC_TIMEOUT_MIFARE_IDLE_PRESENCE_CHECK
+#define NFA_DM_DISC_TIMEOUT_MIFARE_IDLE_PRESENCE_CHECK (200)
+#endif
+#endif
+
 /* Max number of NDEF type handlers that can be registered (including the
  * default handler) */
 #ifndef NFA_NDEF_MAX_HANDLERS
@@ -677,13 +684,22 @@
 
 /* Max number of NFCEE supported */
 #ifndef NFA_EE_MAX_EE_SUPPORTED
+#ifdef ST21NFC
+/* Modified for NFC-A until we add dynamic support */
+#define NFA_EE_MAX_EE_SUPPORTED 5
+#else
 /* Modified for NFC-A until we add dynamic support */
 #define NFA_EE_MAX_EE_SUPPORTED 4
+#endif
 #endif
 
 /* Maximum number of AID entries per target_handle  */
 #ifndef NFA_EE_MAX_AID_ENTRIES
+#ifndef ST21NFC
+#define NFA_EE_MAX_AID_ENTRIES (32)
+#else
 #define NFA_EE_MAX_AID_ENTRIES (60)
+#endif
 #endif
 
 /* Maximum number of callback functions can be registered through

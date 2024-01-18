@@ -23,7 +23,7 @@
 #include <log/log.h>
 #include <nativehelper/ScopedLocalRef.h>
 #include <nativehelper/ScopedPrimitiveArray.h>
-
+#include <statslog_nfc_st.h>
 #include "IntervalTimer.h"
 #include "JavaClassConstants.h"
 #include "StNfcJni.h"
@@ -63,8 +63,6 @@ NfcTag::NfcTag()
       mNumDiscTechList(0),
       mTechListIndex(0),
       mNumRfDiscId(0),
-      mCashbeeDetected(false),
-      mEzLinkTypeTag(false),
       mWaitingForSelect(false),
       mIsMultiProtocolTag(false),
       mIsReselecting(false),
@@ -86,6 +84,7 @@ NfcTag::NfcTag()
   memset(mTechParams, 0, sizeof(mTechParams));
   memset(mLastKovioUid, 0, NFC_KOVIO_MAX_LEN);
   memset(&mLastKovioTime, 0, sizeof(timespec));
+  mNfcStatsUtil = new NfcStatsUtil();
   memset(&mActivationParams_t, 0, sizeof(activationParams_t));
 }
 
@@ -118,6 +117,8 @@ void NfcTag::initialize(nfc_jni_native_data* native) {
   mIsActivated = false;
   mActivationState = Idle;
   mProtocol = NFC_PROTOCOL_UNKNOWN;
+  mLptdPresenceCheckNum = 0;
+  mLptdPresenceCheckSwitch = 0;
   mNumTechList = 0;
   mNumDiscNtf = 0;
   mNumDiscTechList = 0;
@@ -130,6 +131,10 @@ void NfcTag::initialize(nfc_jni_native_data* native) {
   if (NfcConfig::hasKey(NAME_PRESENCE_CHECK_ALGORITHM))
     mPresenceCheckAlgorithm =
         NfcConfig::getUnsigned(NAME_PRESENCE_CHECK_ALGORITHM);
+
+  if (NfcConfig::hasKey(NAME_LPTD_PRES_CHECK_SWITCH))
+    mLptdPresenceCheckSwitch =
+        NfcConfig::getUnsigned(NAME_LPTD_PRES_CHECK_SWITCH);
 
   mIsP2pDetectedButPaused = false;
 }
@@ -435,7 +440,6 @@ void NfcTag::discoverTechnologies(tNFA_ACTIVATED& activationData) {
     mTechList[mNumTechList] = TARGET_TYPE_KOVIO_BARCODE;
   } else if (NFC_PROTOCOL_MIFARE == rfDetail.protocol) {
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; Mifare Classic", fn);
-    //    EXTNS_MfcInit(activationData);
     mTechList[mNumTechList] =
         TARGET_TYPE_MIFARE_CLASSIC;  // is TagTechnology.MIFARE_CLASSIC
 
@@ -484,7 +488,8 @@ void NfcTag::discoverTechnologies(tNFA_ACTIVATED& activationData) {
         "%s; index=%d; tech=0x%02X; handle=%d; nfc type=0x%02X", fn, i,
         mTechList[i], mTechHandles[i], mTechLibNfcTypes[i]);
   }
-
+  mNfcStatsUtil->logNfcTagType(mTechLibNfcTypes[mNumTechList-1],
+      mTechParams[mNumTechList-1].mode);
 TheEnd:
   return;
 }
@@ -611,6 +616,16 @@ void NfcTag::discoverTechnologies(tNFA_DISC_RESULT& discoveryData) {
           << StringPrintf("%s; Tech type B, unknown ", fn);
       mTechList[mNumTechList] =
           TARGET_TYPE_ISO14443_3B;  // is TagTechnology.NFC_B by Java API
+      // save the stack's data structure for interpretation later
+      memcpy(&(mTechParams[mNumTechList]), &(discovery_ntf.rf_tech_param),
+             sizeof(discovery_ntf.rf_tech_param));
+    } else if ((NFC_PROTOCOL_NFC_DEP == discovery_ntf.protocol) &&
+               (discovery_ntf.rf_tech_param.mode ==
+                NFC_DISCOVERY_TYPE_POLL_A)) {
+      DLOG_IF(INFO, nfc_debug_enabled)
+          << StringPrintf("%s; Tech type A, NFC-DEP ", fn);
+      mTechList[mNumTechList] =
+          TARGET_TYPE_ISO14443_3A;  // is TagTechnology.NFC_B by Java API
       // save the stack's data structure for interpretation later
       memcpy(&(mTechParams[mNumTechList]), &(discovery_ntf.rf_tech_param),
              sizeof(discovery_ntf.rf_tech_param));
@@ -936,7 +951,11 @@ void NfcTag::fillNativeNfcTagMembers3(JNIEnv* e, jclass tag_cls, jobject tag,
       pollBytes.reset(e->NewByteArray(2));
       e->SetByteArrayRegion(pollBytes.get(), 0, 2, (jbyte*)data);
     } else {
-      LOG(ERROR) << StringPrintf("%s; tech unknown ????", fn);
+      if (NFC_DISCOVERY_TYPE_POLL_KOVIO == mTechParams[i].mode) {
+        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; Thinfilm", fn);
+      } else {
+        LOG(ERROR) << StringPrintf("%s; tech unknown ????", fn);
+      }
       pollBytes.reset(e->NewByteArray(0));
     }  // switch: every type of technology
     e->SetObjectArrayElement(techPollBytes.get(), i, pollBytes.get());
@@ -2013,28 +2032,6 @@ void NfcTag::setTransceiveTimeout(int techId, int timeout) {
 
 /*******************************************************************************
 **
-** Function:        isEzLinkTagActivated
-**
-** Description:     checks if EzLinkTag tag is detected
-**
-** Returns:         True if tag is activated.
-**
-*******************************************************************************/
-bool NfcTag::isEzLinkTagActivated() { return mEzLinkTypeTag; }
-
-/*******************************************************************************
-**
-** Function:        isCashBeeActivated
-**
-** Description:     checks if cashbee tag is detected
-**
-** Returns:         True if tag is activated.
-**
-*******************************************************************************/
-bool NfcTag::isCashBeeActivated() { return mCashbeeDetected; }
-
-/*******************************************************************************
-**
 ** Function:        getPresenceCheckAlgorithm
 **
 ** Description:     Get presence-check algorithm from .conf file.
@@ -2178,3 +2175,14 @@ bool NfcTag::isReselecting() { return mIsReselecting; }
 **
 *******************************************************************************/
 void NfcTag::setReselect(bool isReselecting) { mIsReselecting = isReselecting; }
+
+/*******************************************************************************
+**
+** Function:        resetNdefDetectionTimedOut
+**
+** Description:     Whether the currently activated tag is Kovio Type-2 tag.
+**
+** Returns:         True if tag is Kovio Type-2 tag.
+**
+*******************************************************************************/
+void NfcTag::resetNdefDetectionTimedOut() { mNdefDetectionTimedOut = false; }

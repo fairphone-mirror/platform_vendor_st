@@ -174,7 +174,7 @@ typedef uint8_t tNFC_STATUS;
 #define NFC_ROUTE_TAG_TECH NCI_ROUTE_TAG_TECH
 /* Protocol based routing  */
 #define NFC_ROUTE_TAG_PROTO NCI_ROUTE_TAG_PROTO
-#define NFC_ROUTE_TAG_AID NCI_ROUTE_TAG_AID         /* AID routing */
+#define NFC_ROUTE_TAG_AID NCI_ROUTE_TAG_AID /* AID routing */
 #define NFC_ROUTE_TAG_SYSCODE NCI_ROUTE_TAG_SYSCODE /* System Code routing*/
 /* tag, len, 2 byte value for technology/protocol based routing */
 
@@ -214,20 +214,20 @@ enum {
 #ifdef ST21NFC
   NFC_NFCEE_FORCE_ROUTING_REVT, /* 7 Force Routing RSP */
 #endif
-  NFC_RF_FIELD_REVT,              /* 8  RF Field information          */
-  NFC_EE_ACTION_REVT,             /* 9  EE Action notification        */
-  NFC_EE_DISCOVER_REQ_REVT,       /* 1  EE Discover Req notification  */
-  NFC_SET_ROUTING_REVT,           /* 11 Configure Routing response    */
-  NFC_GET_ROUTING_REVT,           /* 12 Retrieve Routing response     */
-  NFC_RF_COMM_PARAMS_UPDATE_REVT, /* 13 RF Communication Param Update */
-  NFC_GEN_ERROR_REVT,             /* 14 generic error notification    */
-  NFC_NFCC_RESTART_REVT,          /* 15 NFCC has been re-initialized  */
-  NFC_NFCC_TIMEOUT_REVT,          /* 16 NFCC is not responding        */
-  NFC_NFCC_TRANSPORT_ERR_REVT,    /* 17 NCI Tranport error            */
-  NFC_NFCC_POWER_OFF_REVT,        /* 18 NFCC turned off               */
-  NFC_SET_POWER_SUB_STATE_REVT,   /* 19 Set power sub state response  */
-  NFC_NFCEE_PL_CONTROL_REVT,      /* 20 NFCEE Power/Link Ctrl response*/
-  NFC_NFCEE_STATUS_REVT           /* 21 NFCEE Status Notification     */
+  NFC_RF_FIELD_REVT,                /* 8  RF Field information          */
+  NFC_EE_ACTION_REVT,               /* 9  EE Action notification        */
+  NFC_EE_DISCOVER_REQ_REVT,         /* 10  EE Discover Req notification  */
+  NFC_SET_ROUTING_REVT,             /* 11 Configure Routing response    */
+  NFC_GET_ROUTING_REVT,             /* 12 Retrieve Routing response     */
+  NFC_RF_COMM_PARAMS_UPDATE_REVT,   /* 13 RF Communication Param Update */
+  NFC_GEN_ERROR_REVT,               /* 14 generic error notification    */
+  NFC_NFCC_RESTART_REVT,            /* 15 NFCC has been re-initialized  */
+  NFC_NFCC_TIMEOUT_REVT,            /* 16 NFCC is not responding        */
+  NFC_NFCC_TRANSPORT_ERR_REVT,      /* 17 NCI Tranport error            */
+  NFC_NFCC_POWER_OFF_REVT,          /* 18 NFCC turned off               */
+  NFC_SET_POWER_SUB_STATE_REVT,     /* 19 Set power sub state response  */
+  NFC_NFCEE_PL_CONTROL_REVT,        /* 20 NFCEE Power/Link Ctrl response*/
+  NFC_NFCEE_STATUS_REVT             /* 21 NFCEE Status Notification     */
 
 };
 typedef uint16_t tNFC_RESPONSE_EVT;
@@ -256,11 +256,11 @@ typedef struct {
   uint16_t max_param_size;              /* Max Size for Large Parameters    */
   uint8_t manufacture_id;               /* the Manufacture ID for NFCC      */
   uint8_t nfcc_info[NFC_NFCC_INFO_LEN]; /* the Manufacture Info for NFCC      */
-  uint8_t vs_interface[NFC_NFCC_MAX_NUM_VS_INTERFACE]; /* the NCI VS interfaces
-                                                          of NFCC    */
-  uint8_t hci_packet_size;                             /*HCI payload size*/
-  uint8_t hci_conn_credits; /*max number of HCI credits*/
-  uint16_t max_nfc_v_size;  /* maximum frame size for NFC-V*/
+  uint8_t vs_interface
+      [NFC_NFCC_MAX_NUM_VS_INTERFACE]; /* the NCI VS interfaces of NFCC    */
+  uint8_t hci_packet_size;             /*HCI payload size*/
+  uint8_t hci_conn_credits;            /*max number of HCI credits*/
+  uint16_t max_nfc_v_size;             /* maximum frame size for NFC-V*/
 #ifdef ST21NFC
   uint8_t manu_specific_info[40];
 #endif
@@ -358,11 +358,11 @@ typedef struct {
 
 /* the data type associated with NFC_CE_GET_ROUTING_REVT */
 typedef struct {
-  tNFC_STATUS status;     /* The event status                 */
-  uint8_t nfcee_id;       /* NFCEE ID                         */
-  uint8_t num_tlvs;       /* number of TLVs                   */
-  uint8_t tlv_size;       /* the total len of all TLVs        */
-  uint8_t qualifier_type; /* qualifier type */
+  tNFC_STATUS status; /* The event status                 */
+  uint8_t nfcee_id;   /* NFCEE ID                         */
+  uint8_t num_tlvs;   /* number of TLVs                   */
+  uint8_t tlv_size;   /* the total len of all TLVs        */
+  uint8_t qualifier_type;                  /* qualifier type */
   uint8_t param_tlvs[NFC_MAX_EE_TLV_SIZE]; /* the TLVs         */
 } tNFC_GET_ROUTING_REVT;
 
@@ -463,12 +463,12 @@ typedef uint8_t tNFC_RF_TECH_N_MODE;
 /* Bit Rates */
 #ifdef ST21NFC
 #define NFC_BIT_RATE_106 NCI_BIT_RATE_106 /* ST21NFC : for factory tool */
-#define NFC_BIT_RATE_212 NCI_BIT_RATE_212 /* 212 kbit/s */
-#define NFC_BIT_RATE_424 NCI_BIT_RATE_424 /* 424 kbit/s */
+#define NFC_BIT_RATE_212 NCI_BIT_RATE_212   /* 212 kbit/s */
+#define NFC_BIT_RATE_424 NCI_BIT_RATE_424   /* 424 kbit/s */
 #define NFC_BIT_RATE_848 NCI_BIT_RATE_848 /* ST21NFC : for factory tool */
 #else
-#define NFC_BIT_RATE_212 NCI_BIT_RATE_212 /* 212 kbit/s */
-#define NFC_BIT_RATE_424 NCI_BIT_RATE_424 /* 424 kbit/s */
+#define NFC_BIT_RATE_212 NCI_BIT_RATE_212   /* 212 kbit/s */
+#define NFC_BIT_RATE_424 NCI_BIT_RATE_424   /* 424 kbit/s */
 #endif
 typedef uint8_t tNFC_BIT_RATE;
 
@@ -493,6 +493,9 @@ typedef tNCI_INTF_TYPE tNFC_INTF_TYPE;
 #define NFC_DEACTIVATE_TYPE_SLEEP NCI_DEACTIVATE_TYPE_SLEEP
 #define NFC_DEACTIVATE_TYPE_SLEEP_AF NCI_DEACTIVATE_TYPE_SLEEP_AF
 #define NFC_DEACTIVATE_TYPE_DISCOVERY NCI_DEACTIVATE_TYPE_DISCOVERY
+#ifdef ST21NFC
+#define NFC_DEACTIVATE_TYPE_LPTD NCI_DEACTIVATE_TYPE_LPTD
+#endif
 typedef uint8_t tNFC_DEACT_TYPE;
 
 /**********************************************
@@ -605,7 +608,9 @@ typedef uint8_t tNFC_VS_EVT;
 typedef void(tNFC_VS_CBACK)(tNFC_VS_EVT event, uint16_t data_len,
                             uint8_t* p_data);
 
+#ifdef ST21NFC
 typedef void(tNFC_RESTART_CBACK)();
+#endif
 
 /* the events reported on tNFC_DISCOVER_CBACK */
 enum {
@@ -711,14 +716,12 @@ typedef struct {
 #ifdef ST21NFC
   uint8_t li_a_rats_tb1; /* RATS response interface TB1      */
 #endif
-  uint8_t sfgi;         /* Start-up Frame Guard time Integer*/
-  uint8_t his_byte_len; /* len of historical bytes          */
+  uint8_t sfgi;                     /* Start-up Frame Guard time Integer*/
+  uint8_t his_byte_len;             /* len of historical bytes          */
   uint8_t his_byte[NFC_MAX_HIS_BYTES_LEN]; /* historical bytes             */
 } tNFC_INTF_PA_ISO_DEP;
 
-typedef struct {
-  uint8_t rats; /* RATS */
-} tNFC_INTF_LA_ISO_DEP;
+typedef struct { uint8_t rats; /* RATS */ } tNFC_INTF_LA_ISO_DEP;
 
 typedef struct {
   uint8_t atr_res_len;                      /* Length of ATR_RES            */
@@ -797,9 +800,9 @@ typedef struct {
 
 /* the data type associated with NFC_DEACTIVATE_DEVT and NFC_DEACTIVATE_CEVT */
 typedef struct {
-  tNFC_STATUS status;       /* The event status.        */
-  tNFC_DEACT_TYPE type;     /* De-activate type         */
-  bool is_ntf;              /* TRUE, if deactivate notif*/
+  tNFC_STATUS status;   /* The event status.        */
+  tNFC_DEACT_TYPE type; /* De-activate type         */
+  bool is_ntf;          /* TRUE, if deactivate notif*/
   tNFC_DEACT_REASON reason; /* De-activate reason    */
 } tNFC_DEACTIVATE_DEVT;
 
@@ -932,12 +935,10 @@ extern tNFC_STATUS NFC_Enable(tNFC_RESPONSE_CBACK* p_cback);
 **                  NFC_DISABLED_REVT is returned to the application using the
 **                  tNFC_RESPONSE_CBACK.
 **
-** Parameters       dta_on_off - library mode (normal or DTA)
-**
 ** Returns          nothing
 **
 *******************************************************************************/
-extern void NFC_Disable();
+extern void NFC_Disable(void);
 
 /*******************************************************************************
 **
@@ -1316,7 +1317,29 @@ extern tNFC_STATUS NFC_SetForcedNfceeRouting(bool enable, uint8_t nfcee_id,
 *******************************************************************************/
 extern tNFC_STATUS NFC_RegVSCback(bool is_register, tNFC_VS_CBACK* p_cback);
 #ifdef ST21NFC
+
+/*******************************************************************************
+**
+** Function         NFC_RegRestartCback
+**
+** Description      This function is called to register or de-register a
+**                  callback function to receive restart requests
+**
+** Returns          tNFC_STATUS
+**
+*******************************************************************************/
 extern void NFC_RegRestartCback(void* p_cback);
+
+/*******************************************************************************
+**
+** Function         NFC_RestartOrAbort
+**
+** Description      This function calls the above callback if exists, otherwise
+**                  aborts()
+**
+** Returns          tNFC_STATUS
+**
+*******************************************************************************/
 extern void NFC_RestartOrAbort();
 #endif
 /*******************************************************************************

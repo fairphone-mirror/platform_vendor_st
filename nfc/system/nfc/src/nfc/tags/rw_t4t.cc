@@ -22,17 +22,15 @@
  *  mode.
  *
  ******************************************************************************/
-#include <log/log.h>
-#include <string.h>
-
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
-
-#include "nfc_target.h"
+#include <log/log.h>
+#include <string.h>
 
 #include "bt_types.h"
 #include "nfc_api.h"
 #include "nfc_int.h"
+#include "nfc_target.h"
 #include "rw_api.h"
 #include "rw_int.h"
 
@@ -350,7 +348,11 @@ static void rw_t4t_format_short_field_coding(void) {
      * not used in the command coding */
     old_Le_field = *(p_old_c_apdu + 5);
     old_Le_field <<= 8;
+#ifdef ST21NFC
+    old_Le_field |= (uint16_t) * (p_old_c_apdu + 6);
+#else
     old_Le_field |= *(p_old_c_apdu + 6);
+#endif
 
     DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
         "%s; Reformat C-APDU with Le Short Field coded on one byte", __func__);
@@ -995,6 +997,9 @@ static bool rw_t4t_read_file(uint32_t offset, uint32_t length,
     } else {
       LOG(ERROR) << StringPrintf("%s; Cannot read above 0x7FFF for MV2.0",
                                  __func__);
+#ifdef ST21NFC
+      GKI_freebuf(p_c_apdu);
+#endif
       return false;
     }
   } else {
@@ -1109,6 +1114,9 @@ static bool rw_t4t_update_file(void) {
 
   if (length == 0) {
     LOG(ERROR) << StringPrintf("%s; Length to write can not be null", __func__);
+#ifdef ST21NFC
+    GKI_freebuf(p_c_apdu);
+#endif
     return false;
   }
 
@@ -1133,6 +1141,9 @@ static bool rw_t4t_update_file(void) {
     } else {
       LOG(ERROR) << StringPrintf("%s; Cannot write above 0x7FFF for MV2.0",
                                  __func__);
+#ifdef ST21NFC
+      GKI_freebuf(p_c_apdu);
+#endif
       return false;
     }
   } else {
@@ -1275,6 +1286,9 @@ static bool rw_t4t_select_application(uint8_t version) {
 
     p_c_apdu->len = T4T_CMD_MAX_HDR_SIZE + T4T_V20_NDEF_TAG_AID_LEN + 1;
   } else {
+#ifdef ST21NFC
+    GKI_freebuf(p_c_apdu);
+#endif
     return false;
   }
 
@@ -2037,7 +2051,11 @@ static void rw_t4t_sm_read_ndef(NFC_HDR* p_r_apdu) {
             /* Content read length coded over 2 bytes in 2nd and 3rd bytes
              * of BER-TLV length field*/
             r_apdu_len = (uint16_t)(*(p + 2) << 8);
+#ifdef ST21NFC
+            r_apdu_len |= (uint16_t) * (p + 3);
+#else
             r_apdu_len |= (uint8_t) * (p + 3);
+#endif
             if (r_apdu_len <= (p_t4t->max_read_size - 4)) {
               p_r_apdu->len -= 4;
               p_r_apdu->offset += 4;

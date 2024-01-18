@@ -21,6 +21,7 @@
 #pragma once
 #include <vector>
 #include "StNfcJni.h"
+#include "NfcStatsUtil.h"
 #include "SyncEvent.h"
 
 #include "nfa_rw_api.h"
@@ -50,8 +51,6 @@ class NfcTag {
   int mTechListIndex;
   int mNumRfDiscId;
   bool mNfcDisableinProgress;
-  bool mCashbeeDetected;
-  bool mEzLinkTypeTag;
   activationParams_t mActivationParams_t;
 
   bool mWaitingForSelect;
@@ -59,6 +58,11 @@ class NfcTag {
   bool mIsReselecting;
 
   bool mIsSkipMifareInterface;
+
+  uint8_t mLptdPresenceCheckSwitch;
+  uint8_t mLptdPresenceCheckNum;
+  static const uint8_t LPTD_PRS_CHK_DISABLE = 0;
+  static const uint8_t LPTD_PRS_CHK_DEFAULT = 4;
 
   /*******************************************************************************
   **
@@ -423,28 +427,6 @@ class NfcTag {
 
   /*******************************************************************************
   **
-  ** Function:        isEzLinkTagActivated
-  **
-  ** Description:     checks if EzLinkTag tag is detected
-  **
-  ** Returns:         True if tag is activated.
-  **
-  *******************************************************************************/
-  bool isEzLinkTagActivated();
-
-  /*******************************************************************************
-  **
-  ** Function:        isCashBeeActivated
-  **
-  ** Description:     checks if cashbee tag is detected
-  **
-  ** Returns:         True if tag is activated.
-  **
-  *******************************************************************************/
-  bool isCashBeeActivated();
-
-  /*******************************************************************************
-  **
   ** Function:        storeActivationParams
   **
   ** Description:     stores tag activation parameters for backup
@@ -497,6 +479,8 @@ class NfcTag {
   *******************************************************************************/
   void resetTechnologies();
 
+  void resetNdefDetectionTimedOut();
+
  private:
   std::vector<int> mTechnologyTimeoutsTable;
   std::vector<int> mTechnologyDefaultTimeoutsTable;
@@ -518,6 +502,7 @@ class NfcTag {
   bool mIsFelicaLite;
   bool mIsP2pDetectedButPaused;
   bool mIsSkipMifare;
+  NfcStatsUtil* mNfcStatsUtil;
 
   /*******************************************************************************
   **

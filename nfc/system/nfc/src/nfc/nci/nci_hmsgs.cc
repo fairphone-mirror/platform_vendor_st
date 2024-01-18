@@ -25,8 +25,8 @@
 #include "nci_hmsgs.h"
 
 #include <string.h>
-#include "nfc_target.h"
 #ifdef ST21NFC
+#include "nfc_target.h"
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
 #endif

@@ -21,17 +21,18 @@
  *  This file contains the action functions the NFA_RW state machine.
  *
  ******************************************************************************/
-#include <log/log.h>
-#include <string.h>
-
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
+#include <string.h>
 
 #include "ndef_utils.h"
 #include "nfa_dm_int.h"
 #include "nfa_mem_co.h"
 #include "nfa_rw_int.h"
+#ifdef ST21NFC
 #include "rw_api.h"
+#endif
 
 using android::base::StringPrintf;
 
@@ -55,7 +56,9 @@ static void nfa_rw_handle_t2t_evt(tRW_EVENT event, tRW_DATA* p_rw_data);
 static bool nfa_rw_detect_ndef(void);
 static void nfa_rw_cback(tRW_EVENT event, tRW_DATA* p_rw_data);
 static void nfa_rw_handle_mfc_evt(tRW_EVENT event, tRW_DATA* p_rw_data);
-
+#ifdef ST21NFC
+extern void nfa_dm_disc_mifare_idle_timeout_cback(TIMER_LIST_ENT* p_tle);
+#endif
 /*******************************************************************************
 **
 ** Function         nfa_rw_free_ndef_rx_buf
@@ -129,12 +132,13 @@ static void nfa_rw_send_data_to_upper(tRW_DATA* p_rw_data) {
 
 #ifdef ST21NFC
   if (nfa_rw_cb.protocol == NFA_PROTOCOL_MIFARE) {
-    if ((nfa_rw_cb.mifare_pres_check_status ==
-         NFA_RW_MIFARE_PRES_CHECK_AUTH_TX) &&
-        (conn_evt_data.data.p_data[0] == 0x00)) {
-      nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_AUTH_ON;
-    } else {
-      nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_AUTH_OFF;
+    if (nfa_rw_cb.mifare_pres_check_status ==
+        NFA_RW_MIFARE_PRES_CHECK_AUTH_TX) {
+      if (conn_evt_data.data.p_data[0] == 0x00) {
+        nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_AUTH_ON;
+      } else {
+        nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_NONE;
+      }
     }
   }
 #endif
@@ -463,6 +467,15 @@ void nfa_rw_handle_sleep_wakeup_rsp(tNFC_STATUS status) {
     DLOG_IF(INFO, nfc_debug_enabled)
         << StringPrintf("%s; Legacy presence check performed", __func__);
     /* Legacy presence check performed */
+#ifdef ST21NFC
+    if (nfa_rw_cb.mifare_pres_check_status == NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+      /* Initialize control block */
+      activate_params.protocol = nfa_rw_cb.protocol;
+      activate_params.rf_tech_param.param.pa.sel_rsp = nfa_rw_cb.pa_sel_res;
+      activate_params.rf_tech_param.mode = nfa_rw_cb.activated_tech_mode;
+      RW_SetActivatedTagType(&activate_params, nfa_rw_cback);
+    }
+#endif
     nfa_rw_handle_presence_check_rsp(status);
   }
 }
@@ -500,12 +513,6 @@ void nfa_rw_handle_presence_check_rsp(tNFC_STATUS status) {
   if (status == NFA_STATUS_OK) {
     /* Clear the BUSY flag and restart the presence-check timer */
     nfa_rw_command_complete();
-#ifdef ST21NFC
-    if ((nfa_rw_cb.pres_check_tag == true) &&
-        (nfa_rw_cb.pres_check_tag_err_count != 0)) {
-      nfa_rw_cb.pres_check_tag_err_count = 0;
-    }
-#endif
   } else {
     /* If presence check failed just clear the BUSY flag */
     nfa_rw_cb.flags &= ~NFA_RW_FL_API_BUSY;
@@ -554,29 +561,6 @@ void nfa_rw_handle_presence_check_rsp(tNFC_STATUS status) {
   }
   /* Handle presence check due to NFA_RwPresenceCheck API call */
   else {
-#ifdef ST21NFC
-    if (status != NFA_STATUS_OK) {
-      nfa_rw_cb.pres_check_iso_dep_nak_err_cnt++;
-
-      if ((nfa_rw_cb.pres_check_iso_dep_nak == true) &&
-          (nfa_rw_cb.pres_check_iso_dep_nak_err_cnt <= 3)) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s; ISO_DEP_NAK presence check failed, try up to 3 times "
-            "(attempt nb #%d)",
-            __func__, nfa_rw_cb.pres_check_iso_dep_nak_err_cnt);
-        //              status = NFC_STATUS_OK;
-
-        if (nfa_rw_cb.pres_check_iso_dep_nak_count == 1) {
-          // If status failed on 3 first attempts, then switch to alternative
-          // method
-          nfa_rw_cb.pres_check_iso_dep_nak_count = 0;
-        }
-      }
-    } else {
-      nfa_rw_cb.pres_check_iso_dep_nak_err_cnt = 0;
-    }
-#endif
-
     /* Notify app of presence check status */
     tNFA_CONN_EVT_DATA nfa_conn_evt_data;
     nfa_conn_evt_data.status = status;
@@ -586,30 +570,15 @@ void nfa_rw_handle_presence_check_rsp(tNFC_STATUS status) {
      * presence check failed */
     if ((nfa_rw_cb.flags & NFA_RW_FL_NOT_EXCL_RF_MODE) &&
         (nfa_conn_evt_data.status != NFC_STATUS_OK)) {
-#ifdef ST21NFC
-      // If ISO-DEP NAK pres check AND
-      // First attempt or less than 3 retries
-      // Return tag to IDLE state, new command will come from JNI
-      if ((nfa_rw_cb.pres_check_iso_dep_nak == true) &&
-          ((nfa_rw_cb.pres_check_iso_dep_nak_count == 1) ||
-           (nfa_rw_cb.pres_check_iso_dep_nak_err_cnt <= 3))) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s; ISO_DEP_NAK first presence check failed, do not deactivate",
-            __func__);
-        rw_t4t_handle_isodep_nak_fallback();
-        return;
-      } else if ((nfa_rw_cb.pres_check_tag == true) &&
-                 ((++nfa_rw_cb.pres_check_tag_err_count) <= 3)) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-            "%s; presence check failed, try up to 3 times (attempt nb #%d)",
-            __func__, nfa_rw_cb.pres_check_tag_err_count);
-
-        return;
-      }
-#endif
+#ifndef ST21NFC
       DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
           "%s; Presence check failed. Deactivating...", __func__);
       nfa_dm_rf_deactivate(NFA_DEACTIVATE_TYPE_DISCOVERY);
+#else
+      if (nfa_rw_cb.protocol == NFA_PROTOCOL_ISO_DEP) {
+        rw_t4t_handle_isodep_nak_fallback();
+      }
+#endif
     }
   }
 }
@@ -1513,6 +1482,7 @@ static void nfa_rw_handle_mfc_evt(tRW_EVENT event, tRW_DATA* p_rw_data) {
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; event = 0x%X", __func__, event);
 
+#ifdef ST21NFC
   if (p_rw_data->status == NFC_STATUS_REJECTED) {
     /* Received NACK. Let DM wakeup the tag first (by putting tag to sleep and
      * then waking it up) */
@@ -1522,7 +1492,7 @@ static void nfa_rw_handle_mfc_evt(tRW_EVENT event, tRW_DATA* p_rw_data) {
       return;
     }
   }
-
+#endif
   switch (event) {
     /* Read completed */
     case RW_MFC_NDEF_READ_CPLT_EVT:
@@ -1586,6 +1556,12 @@ static void nfa_rw_handle_mfc_evt(tRW_EVENT event, tRW_DATA* p_rw_data) {
 
     /* NDEF write completed or failed*/
     case RW_MFC_NDEF_WRITE_CPLT_EVT:
+      if (nfa_rw_cb.cur_op == NFA_RW_OP_WRITE_NDEF) {
+        /* Update local cursize of ndef message */
+        nfa_rw_cb.ndef_cur_size = nfa_rw_cb.ndef_wr_len;
+      }
+      FALLTHROUGH_INTENDED;
+
     case RW_MFC_NDEF_WRITE_FAIL_EVT:
       /* Command complete - perform cleanup, notify the app */
       nfa_rw_command_complete();
@@ -1954,9 +1930,9 @@ static bool nfa_rw_write_ndef(tNFA_RW_MSG* p_data) {
     ndef_status = NDEF_OK;
   } else
 #endif
-    /* Validate NDEF message */
-    ndef_status = NDEF_MsgValidate(p_data->op_req.params.write_ndef.p_data,
-                                   p_data->op_req.params.write_ndef.len, false);
+  /* Validate NDEF message */
+  ndef_status = NDEF_MsgValidate(p_data->op_req.params.write_ndef.p_data,
+                                 p_data->op_req.params.write_ndef.len, false);
   if (ndef_status != NDEF_OK) {
     LOG(ERROR) << StringPrintf(
         "%s; Invalid NDEF message. NDEF_MsgValidate returned %i", __func__,
@@ -2034,7 +2010,7 @@ void nfa_rw_check_mifare_data(NFC_HDR* p_data) {
 **
 *******************************************************************************/
 void nfa_rw_set_mifare_deactivated() {
-  nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_AUTH_OFF;
+  nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_NONE;
   memset(nfa_rw_cb.mifare_auth_cmd, 0, sizeof(nfa_rw_cb.mifare_auth_cmd));
 }
 #endif
@@ -2055,20 +2031,20 @@ void nfa_rw_presence_check(tNFA_RW_MSG* p_data) {
   bool unsupported = false;
   uint8_t option = NFA_RW_OPTION_INVALID;
   tNFA_RW_PRES_CHK_OPTION op_param = NFA_RW_PRES_CHK_DEFAULT;
+#ifdef ST21NFC
+  uint8_t data_slp_req[] = {0x50, 0x00};
+  NFC_HDR* p_msg;
+  uint16_t size;
+  uint8_t* p;
+#endif
 
   if (NFC_PROTOCOL_T1T == protocol) {
     /* Type1Tag    - NFC-A */
-#ifdef ST21NFC
-    nfa_rw_cb.pres_check_tag = true;
-#endif
     status = RW_T1tPresenceCheck();
   } else if (NFC_PROTOCOL_T2T == protocol) {
     /* If T2T NFC-Forum, then let RW handle presence check */
     if (sel_res == NFC_SEL_RES_NFC_FORUM_T2T) {
       /* Type 2 tag have not sent NACK after activation */
-#ifdef ST21NFC
-      nfa_rw_cb.pres_check_tag = true;
-#endif
       status = RW_T2tPresenceCheck();
     } else {
       /* Will fall back to deactivate/reactivate */
@@ -2076,19 +2052,12 @@ void nfa_rw_presence_check(tNFA_RW_MSG* p_data) {
     }
   } else if (NFC_PROTOCOL_T3T == protocol) {
     /* Type3Tag    - NFC-F */
-#ifdef ST21NFC
-    nfa_rw_cb.pres_check_tag = true;
-#endif
     status = RW_T3tPresenceCheck();
   } else if (NFC_PROTOCOL_ISO_DEP == protocol) {
     /* ISODEP/4A,4B- NFC-A or NFC-B */
     if (p_data) {
       op_param = p_data->op_req.params.option;
     }
-
-#ifdef ST21NFC
-    nfa_rw_cb.pres_check_iso_dep_nak = false;
-#endif
 
     switch (op_param) {
       case NFA_RW_PRES_CHK_I_BLOCK:
@@ -2097,10 +2066,6 @@ void nfa_rw_presence_check(tNFA_RW_MSG* p_data) {
 
       case NFA_RW_PRES_CHK_ISO_DEP_NAK:
         if (NFC_GetNCIVersion() == NCI_VERSION_2_0) {
-#ifdef ST21NFC
-          nfa_rw_cb.pres_check_iso_dep_nak = true;
-          nfa_rw_cb.pres_check_iso_dep_nak_count++;
-#endif
           option = RW_T4T_CHK_ISO_DEP_NAK_PRES_CHK;
         }
         break;
@@ -2118,20 +2083,32 @@ void nfa_rw_presence_check(tNFA_RW_MSG* p_data) {
     }
   } else if (NFC_PROTOCOL_T5T == protocol) {
     /* T5T/ISO 15693 */
-#ifdef ST21NFC
-    nfa_rw_cb.pres_check_tag = true;
-#endif
     status = RW_I93PresenceCheck();
 #ifdef ST21NFC
   } else if (NFC_PROTOCOL_CI == protocol) {
-    nfa_rw_cb.pres_check_tag = true;
     // Chinese ID card
     status = RW_CiPresenceCheck();
-  } else if ((NFC_PROTOCOL_MIFARE == protocol) &&
-             (nfa_rw_cb.mifare_pres_check_status ==
-              NFA_RW_MIFARE_PRES_CHECK_AUTH_ON)) {
-    // Read last authenticated block address
-    status = RW_MfcPresenceCheck(nfa_rw_cb.mifare_auth_cmd);
+  } else if (NFC_PROTOCOL_MIFARE == protocol) {
+    if (nfa_rw_cb.mifare_pres_check_status ==
+        NFA_RW_MIFARE_PRES_CHECK_AUTH_ON) {
+      // Read last authenticated block address
+      status = RW_MfcPresenceCheck(nfa_rw_cb.mifare_auth_cmd);
+    } else if (nfa_rw_cb.mifare_pres_check_status ==
+               NFA_RW_MIFARE_PRES_CHECK_IDLE) {
+      nfa_dm_rf_deactivate(NFA_DEACTIVATE_TYPE_IDLE);
+      nfa_dm_cb.disc_cb.mifare_pc_tle.p_cback =
+          (TIMER_CBACK*)nfa_dm_disc_mifare_idle_timeout_cback;
+      nfa_sys_start_timer(&nfa_dm_cb.disc_cb.mifare_pc_tle, 0,
+                          NFA_DM_DISC_TIMEOUT_MIFARE_IDLE_PRESENCE_CHECK);
+      return;
+    } else if (nfa_rw_cb.mifare_pres_check_status ==
+               NFA_RW_MIFARE_PRES_CHECK_NONE) {
+      nfa_rw_cb.mifare_pres_check_status = NFA_RW_MIFARE_PRES_CHECK_START;
+      unsupported = true;
+    } else if (nfa_rw_cb.mifare_pres_check_status ==
+               NFA_RW_MIFARE_PRES_CHECK_NORMAL) {
+      unsupported = true;
+    }
 #endif
   } else {
     /* Protocol unsupported by RW module... */
@@ -2145,6 +2122,26 @@ void nfa_rw_presence_check(tNFA_RW_MSG* p_data) {
     } else {
       /* Let DM perform presence check (by putting tag to sleep and then waking
        * it up) */
+#ifdef ST21NFC
+      // Need to send DESELECT before puting the T2T tag to sleep
+      if (NFC_PROTOCOL_T2T == protocol) {
+        size = NFC_HDR_SIZE + NCI_MSG_OFFSET_SIZE + NCI_DATA_HDR_SIZE +
+               sizeof(data_slp_req);
+
+        p_msg = (NFC_HDR*)GKI_getbuf(size);
+        if (p_msg != nullptr) {
+          p_msg->layer_specific = 0;
+          p_msg->offset = NCI_MSG_OFFSET_SIZE + NCI_DATA_HDR_SIZE;
+          p_msg->len = sizeof(data_slp_req);
+
+          p = (uint8_t*)(p_msg + 1) + p_msg->offset;
+          memcpy(p, data_slp_req, sizeof(data_slp_req));
+
+          NFC_SendData(NFC_RF_CONN_ID, p_msg);
+          usleep(4000);
+        }
+      }
+#endif
       status = nfa_dm_disc_sleep_wakeup();
     }
   }
@@ -2644,7 +2641,7 @@ static bool nfa_rw_i93_command(tNFA_RW_MSG* p_data) {
 
     case NFA_RW_OP_I93_STAY_QUIET:
       i93_command = I93_CMD_STAY_QUIET;
-      status = RW_I93StayQuiet(p_data->op_req.params.i93_cmd.p_data);
+      status = RW_I93StayQuiet(p_data->op_req.params.i93_cmd.uid);
       break;
 
     case NFA_RW_OP_I93_READ_SINGLE_BLOCK:
@@ -2862,15 +2859,6 @@ bool nfa_rw_activate_ntf(tNFA_RW_MSG* p_data) {
   nfa_rw_cb.ndef_st = NFA_RW_NDEF_ST_UNKNOWN;
   nfa_rw_cb.tlv_st = NFA_RW_TLV_DETECT_ST_OP_NOT_STARTED;
 
-#ifdef ST21NFC
-  nfa_rw_cb.pres_check_iso_dep_nak = false;
-  nfa_rw_cb.pres_check_iso_dep_nak_count = 0;
-  nfa_rw_cb.pres_check_iso_dep_nak_err_cnt = 0;
-  nfa_rw_cb.pres_check_tag = false;
-  nfa_rw_cb.pres_check_tag_err_count = 0;
-
-#endif
-
   memset(&tag_params, 0, sizeof(tNFA_TAG_PARAMS));
 
   /* Check if we are in exclusive RF mode */
@@ -2892,9 +2880,9 @@ bool nfa_rw_activate_ntf(tNFA_RW_MSG* p_data) {
 #else
     if ((p_activate_params->protocol != NFA_PROTOCOL_T1T) &&
 #endif
-               (p_activate_params->protocol != NFA_PROTOCOL_T2T) &&
-               (p_activate_params->protocol != NFA_PROTOCOL_T3T) &&
-               (p_activate_params->protocol != NFA_PROTOCOL_T5T)) {
+        (p_activate_params->protocol != NFA_PROTOCOL_T2T) &&
+        (p_activate_params->protocol != NFA_PROTOCOL_T3T) &&
+        (p_activate_params->protocol != NFA_PROTOCOL_T5T)) {
       nfa_rw_cb.protocol = NFA_PROTOCOL_INVALID;
     }
   } else if (p_activate_params->intf_param.type == NCI_INTERFACE_ISO_DEP) {
@@ -2914,6 +2902,8 @@ bool nfa_rw_activate_ntf(tNFA_RW_MSG* p_data) {
     return true;
   }
 
+  /* If protocol not supported by RW module, notify app of NFA_ACTIVATED_EVT and
+   * start presence check if needed */
   if (!nfa_dm_is_protocol_supported(
           p_activate_params->protocol,
           p_activate_params->rf_tech_param.param.pa.sel_rsp)
@@ -2986,16 +2976,16 @@ bool nfa_rw_activate_ntf(tNFA_RW_MSG* p_data) {
       activate_notify = true;
     } else {
 #endif
-      /* Delay notifying upper layer of NFA_ACTIVATED_EVT until system codes
-       * are retrieved */
-      activate_notify = false;
+    /* Delay notifying upper layer of NFA_ACTIVATED_EVT until system codes
+     * are retrieved */
+    activate_notify = false;
 
-      /* Issue command to get Felica system codes */
-      tNFA_RW_MSG msg;
-      msg.op_req.op = NFA_RW_OP_T3T_GET_SYSTEM_CODES;
-      bool free_buf = nfa_rw_handle_op_req(&msg);
-      CHECK(free_buf)
-          << "nfa_rw_handle_op_req is holding on to soon-garbage stack memory.";
+    /* Issue command to get Felica system codes */
+    tNFA_RW_MSG msg;
+    msg.op_req.op = NFA_RW_OP_T3T_GET_SYSTEM_CODES;
+    bool free_buf = nfa_rw_handle_op_req(&msg);
+    CHECK(free_buf)
+        << "nfa_rw_handle_op_req is holding on to soon-garbage stack memory.";
 #ifdef ST21NFC
     }
 #endif

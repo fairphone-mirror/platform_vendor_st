@@ -6,7 +6,7 @@
 ##########################  SYSTEM image  ############################
 ######################################################################
 
-PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
+#PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
 #PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_defaut_se=SIM1
 
 # If using ST's dual-implementation SecureElement service, the following
@@ -26,9 +26,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
    frameworks/native/data/etc/com.nxp.mifare.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.mifare.xml:st \
 
-# To keep P2P support :
-# PRODUCT_COPY_FILES += vendor/st/nfc/st21nfc/conf/android.sofware.nfc.beam.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/android.sofware.nfc.beam.xml:st
-
 # To support APDU Gate:
 PRODUCT_PACKAGES += \
     com.android.nfc_extras \
@@ -44,8 +41,9 @@ PRODUCT_COPY_FILES += \
 ################################################
 ## NFC Forum testing support (Analog / Digital / TagOp / LLCP/SNEP)
 ## The following package can be safely removed if you don t plan to use DTA:
-#PRODUCT_PACKAGES += \
-   #StDta
+ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
+PRODUCT_PACKAGES += StDta
+endif
 
 ################################################
 ## Factory tests support
@@ -64,6 +62,8 @@ PRODUCT_ARTIFACT_PATH_REQUIREMENT_ALLOWED_LIST += \
    system/lib/android.hardware.nfc@1.0.so \
    system/lib/android.hardware.nfc@1.1.so \
    system/lib/android.hardware.nfc@1.2.so \
+   system/lib/android.hardware.nfc-V1-ndk.so \
    system/lib64/android.hardware.nfc@1.0.so \
    system/lib64/android.hardware.nfc@1.1.so \
    system/lib64/android.hardware.nfc@1.2.so \
+   system/lib64/android.hardware.nfc-V1-ndk.so \

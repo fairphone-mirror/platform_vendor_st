@@ -16,16 +16,21 @@
 
 package com.android.nfc;
 
-import android.os.SystemProperties;
+import android.sysprop.NfcProperties;
 import android.util.Log;
+
+import androidx.annotation.VisibleForTesting;
+
 import java.io.PrintWriter;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Vector;
 
-/** Parse the Routing Table from the last backup lmrt cmd and dump it with a clear typography */
+/**
+* Parse the Routing Table from the last backup lmrt cmd and dump it with a clear typography
+*/
 public class RoutingTableParser {
-    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
+    static final boolean DBG = NfcProperties.debug_enabled().orElse(false);
     private static final String TAG = "RoutingTableParser";
     private static int sRoutingTableSize = 0;
     private static int sRoutingTableMaxSize = 0;
@@ -47,32 +52,21 @@ public class RoutingTableParser {
         String getEntryStr(byte[] entry);
     }
 
-    private GetEntryStr[] mGetEntryStrFuncs =
-            new GetEntryStr[] {
-                new GetEntryStr() {
-                    public String getEntryStr(byte[] entry) {
-                        return getTechStr(entry);
-                    }
-                },
-                new GetEntryStr() {
-                    public String getEntryStr(byte[] entry) {
-                        return getProtoStr(entry);
-                    }
-                },
-                new GetEntryStr() {
-                    public String getEntryStr(byte[] entry) {
-                        return getAidStr(entry);
-                    }
-                },
-                new GetEntryStr() {
-                    public String getEntryStr(byte[] entry) {
-                        return getSystemCodeStr(entry);
-                    }
-                },
-            };
+    private GetEntryStr[] mGetEntryStrFuncs = new GetEntryStr[] {
+        new GetEntryStr() { public String getEntryStr(byte[] entry) {
+                return getTechStr(entry); } },
+        new GetEntryStr() { public String getEntryStr(byte[] entry) {
+                return getProtoStr(entry); } },
+        new GetEntryStr() { public String getEntryStr(byte[] entry) {
+                return getAidStr(entry); } },
+        new GetEntryStr() { public String getEntryStr(byte[] entry) {
+                return getSystemCodeStr(entry); } },
+    };
 
     private String getTechStr(byte[] tech) {
-        String[] tech_mask_list = {"TECHNOLOGY_A", "TECHNOLOGY_B", "TECHNOLOGY_F", "TECHNOLOGY_V"};
+        String[] tech_mask_list = {
+            "TECHNOLOGY_A", "TECHNOLOGY_B", "TECHNOLOGY_F", "TECHNOLOGY_V"
+        };
 
         if (tech[0] > tech_mask_list.length) {
             return "UNSUPPORTED_TECH";
@@ -131,14 +125,14 @@ public class RoutingTableParser {
         if ((mask & 0x20) != 0) {
             prefix_subset_str += "Subset";
         }
-        if (prefix_subset_str.equals("")) {
+        if (prefix_subset_str.equals("")){
             return "Exact";
         }
         return prefix_subset_str;
     }
 
-    private String formatRow(
-            String entry, String eeId, String pwrState, String blkCtrl, String extra) {
+    private String formatRow(String entry, String eeId,
+            String pwrState, String blkCtrl, String extra) {
         String fmt = "\t%-36s\t%8s\t%-11s\t%-10s\t%-10s";
         return String.format(fmt, entry, eeId, pwrState, blkCtrl, extra);
     }
@@ -150,8 +144,8 @@ public class RoutingTableParser {
         public final byte mPowerState;
         public final byte[] mEntry;
 
-        private RoutingEntryInfo(
-                byte qualifier, byte type, byte eeId, byte pwrState, byte[] entry) {
+        private RoutingEntryInfo(byte qualifier, byte type, byte eeId, byte pwrState,
+                byte[] entry) {
             mQualifier = qualifier;
             mType = type;
             mNfceeId = eeId;
@@ -171,7 +165,7 @@ public class RoutingTableParser {
     }
 
     private boolean validateEntryInfo(byte type, byte[] entry) {
-        switch (type) {
+        switch(type) {
             case TYPE_TECHNOLOGY:
                 if (entry.length != 1) return false;
                 break;
@@ -190,7 +184,10 @@ public class RoutingTableParser {
         return true;
     }
 
-    /** Check commit status by inputting type and entry */
+    /**
+    * Check commit status by inputting type and entry
+    */
+    @VisibleForTesting
     public int getCommitStatus(byte type, byte[] entry) {
         if (!validateEntryInfo(type, entry)) return STATS_NOT_FOUND;
 
@@ -230,7 +227,7 @@ public class RoutingTableParser {
 
     private void addRoutingEntry(byte[] rt, int offset) {
         if (offset + 1 >= rt.length) return;
-        int valueLength = rt[offset + 1];
+        int valueLength = Byte.toUnsignedInt(rt[offset + 1]);
 
         // Qualifier-Type(1 byte) + Length(1 byte) + Value(valueLength bytes)
         if (offset + 2 + valueLength > rt.length) return;
@@ -254,7 +251,9 @@ public class RoutingTableParser {
         }
     }
 
-    /** Parse the raw data of routing table */
+    /**
+    * Parse the raw data of routing table
+    */
     public void parse(byte[] rt) {
         int offset = 0;
 
@@ -274,7 +273,7 @@ public class RoutingTableParser {
                 return;
             }
             // Qualifier-Type(1 byte) + Length(1 byte) + Value(valueLength bytes)
-            int tlvLength = rt[offset + 1] + 2;
+            int tlvLength = Byte.toUnsignedInt(rt[offset + 1]) + 2;
 
             addRoutingEntry(rt, offset);
 
@@ -282,7 +281,9 @@ public class RoutingTableParser {
         }
     }
 
-    /** Get Routing Table from the last backup lmrt cmd and parse it */
+    /**
+    * Get Routing Table from the last backup lmrt cmd and parse it
+    */
     public void update(DeviceHost dh) {
         sRoutingTableMaxSize = dh.getMaxRoutingTableSize();
         byte[] rt = dh.getRoutingTable();
@@ -290,17 +291,15 @@ public class RoutingTableParser {
         parse(rt);
     }
 
-    /** Get Routing Table from the last backup lmrt cmd and dump it */
+    /**
+    * Get Routing Table from the last backup lmrt cmd and dump it
+    */
     public void dump(DeviceHost dh, PrintWriter pw) {
         update(dh);
 
         pw.println("--- dumpRoutingTable: start ---");
-        pw.println(
-                String.format(
-                        Locale.US,
-                        "RoutingTableSize: %d/%d",
-                        sRoutingTableSize,
-                        sRoutingTableMaxSize));
+        pw.println(String.format(Locale.US, "RoutingTableSize: %d/%d",
+                sRoutingTableSize, sRoutingTableMaxSize));
         pw.println(formatRow("Entry", "NFCEE_ID", "Power State", "Block Ctrl", "Extra Info"));
 
         for (RoutingEntryInfo routingEntry : sRoutingTable) {

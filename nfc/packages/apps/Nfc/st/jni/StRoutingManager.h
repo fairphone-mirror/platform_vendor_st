@@ -71,6 +71,8 @@ class StRoutingManager {
 
   int getRemainingLmrtSize();
   void notifyAidAdded();
+  uint8_t getDisconnectedUiccId();
+  void setDisconnectedUiccId(uint8_t id);
 
  private:
   StRoutingManager();
@@ -78,12 +80,11 @@ class StRoutingManager {
   StRoutingManager(const StRoutingManager&);
   StRoutingManager& operator=(const StRoutingManager&);
 
-  void notifyEeUpdated();
-
   void handleData(uint8_t technology, const uint8_t* data, uint32_t dataLen,
                   tNFA_STATUS status);
   void notifyActivated(uint8_t technology);
   void notifyDeactivated(uint8_t technology);
+  void notifyEeUpdated();
   tNFA_TECHNOLOGY_MASK updateEeTechRouteSetting();
   void updateDefaultProtocolRoute();
   void updateDefaultRoute();
@@ -98,6 +99,12 @@ class StRoutingManager {
 
   int checkIsoDepSupport(int route);
 
+  void setVarDefaultRoutes();
+  bool checkIfUiccRoute();
+
+  void triggerOnHostEmulationData(uint8_t technology);
+  static void notifyOnHostEmulationData(void * data);
+
   // Every routing table entry is matched exact (BCM20793)
   static const int AID_MATCHING_EXACT_ONLY = 0x00;
   // Every routing table entry can be matched either exact or prefix
@@ -107,8 +114,14 @@ class StRoutingManager {
 
   static const int INVALID_ROUTE_VALUE = 0xff;
 
+  static const int TECH_A_MIFARE = 0x01;
+  static const int TECH_A_ISO_DEP = 0x02;
+  static const int TECH_B_ISO_DEP = 0x04;
+
   static void nfaEeCallback(tNFA_EE_EVT event, tNFA_EE_CBACK_DATA* eventData);
   static void nfcFCeCallback(uint8_t event, tNFA_CONN_EVT_DATA* eventData);
+
+  void setEeInfoChangedFlag();
 
   static int com_android_nfc_cardemulation_doGetDefaultRouteDestination(
       JNIEnv* e);
@@ -151,6 +164,16 @@ class StRoutingManager {
   int mConnectedDefaultScRoute;
   int mConnectedDefaultAidRoute;
 
+  int mWantedDefaultOffHostRoute;
+  int mWantedDefaultIsoDepRoute;
+  int mWantedDefaultFelicaRoute;
+  int mWantedDefaultMifareRoute;
+  int mWantedDefaultScRoute;
+  int mWantedDefaultAidRoute;
+
+  uint8_t mDisconnectedUicc;
+  int mPreviousScRoute;
+
   bool mIsInit;
 
   int mResolvedDefaultAidRoute;
@@ -173,6 +196,10 @@ class StRoutingManager {
   uint8_t mMuteTechBitmap;
 
   uint16_t mRemainingLmrtSize;
+  struct OnHostEmulationDataData {
+      uint8_t hceDataTech;
+      std::vector<uint8_t> *rxDataBuffer;
+  };
 
   tNFA_EE_CBACK_DATA mCbEventData;
   tNFA_EE_DISCOVER_REQ mEeInfo;

@@ -25,7 +25,7 @@
 #include "StNfcJni.h"
 #include "StRawJni.h"
 
-#include "StCardEmulationEmbedded.h"
+#include "StNdefNfcee.h"
 
 using android::base::StringPrintf;
 extern bool nfc_debug_enabled;
@@ -89,37 +89,6 @@ static jbyteArray nativeNfcStExtensions_getHWVersion(JNIEnv *e, jobject) {
       e->SetByteArrayRegion(result, 0,
                             NfcStExtensions::getInstance().HW_VERSION_SIZE,
                             (jbyte *)version_hw);
-    }
-  }
-
-  return result;
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_getCRCConfiguration
-**
-** Description:     Connect to the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jbyteArray nativeNfcStExtensions_getCRCConfiguration(JNIEnv *e,
-                                                            jobject) {
-  jbyteArray result = NULL;
-  uint8_t crc_config[NfcStExtensions::getInstance().CRC_CONFIG_SIZE];
-  memset(crc_config, 0, sizeof crc_config);
-  NfcStExtensions::getInstance().getCRCConfiguration(crc_config);
-
-  {
-    // copy results back to java
-    result = e->NewByteArray(NfcStExtensions::getInstance().CRC_CONFIG_SIZE);
-    if (result != NULL) {
-      e->SetByteArrayRegion(result, 0,
-                            NfcStExtensions::getInstance().CRC_CONFIG_SIZE,
-                            (jbyte *)crc_config);
     }
   }
 
@@ -206,38 +175,6 @@ static jboolean nativeNfcStExtensions_isSEConnected(JNIEnv *e, jobject,
 
 /*******************************************************************************
 **
-** Function:        nativeNfcStExtensions_startLoopback
-**
-** Description:     Connect to the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jint nativeNfcStExtensions_loopback(JNIEnv *e, jobject) {
-  jint ret = NfcStExtensions::getInstance().handleLoopback();
-  return ret;
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_getHceUserProp
-**
-** Description:     Connect to the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jint nativeNfcStExtensions_getHceUserProp(JNIEnv *e, jobject) {
-  uint32_t res = NfcStExtensions::getInstance().getHceUserProp();
-  return res;
-}
-
-/*******************************************************************************
-**
 ** Function:        nativeNfcStExtensions_setRfConfiguration
 **
 ** Description:     Connect to the secure element.
@@ -278,90 +215,6 @@ static int nativeNfcStExtensions_getRfConfiguration(JNIEnv *e, jobject,
                         (jbyte *)outputArray);
 
   return modeBitmap;
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_setRfBitmap
-**
-** Description:     Connect to the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:
-**
-*******************************************************************************/
-static void nativeNfcStExtensions_setRfBitmap(JNIEnv *e, jobject,
-                                              jint modeBitmap) {
-  NfcStExtensions::getInstance().setRfBitmap(modeBitmap);
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_updatePipesInfo
-**
-** Description:     Send data to the secure element; retrieve response.
-**                  e: JVM environment.
-**                  o: Java object.
-**                  handle: Secure element's handle.
-**                  data: Data to send.
-**
-** Returns:         Buffer of received data.
-**
-*******************************************************************************/
-static jint nativeNfcStExtensions_updatePipesInfo(JNIEnv *e, jobject o) {
-  int pipe_id;
-  jint host_id;
-
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter;", __func__);
-
-  bool res = NfcStExtensions::getInstance().getPipesInfo();
-  if (res == true) {
-    pipe_id = NfcStExtensions::getInstance().getPipeIdForGate(
-        NfcStExtensions::getInstance().DH_HCI_ID, 0x41);
-
-    if (pipe_id != 0xFF) {
-      host_id = NfcStExtensions::getInstance().getHostIdForPipe(pipe_id);
-      if (host_id != 0xFF) {
-        DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit:", __func__);
-        return host_id;
-      }
-    }
-  }
-
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; exit:", __func__);
-  return 0xFF;
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_setDefaultOffHostRoute
-**
-** Description:     Get the technology / protocol routing table.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static void nativeNfcStExtensions_setDefaultOffHostRoute(JNIEnv *e, jobject,
-                                                         jint route) {
-  NfcStExtensions::getInstance().setDefaultOffHostRoute(route);
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_getDefaultOffHostRoute
-**
-** Description:     Get the technology / protocol routing table.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jint nativeNfcStExtensions_getDefaultOffHostRoute(JNIEnv *e, jobject) {
-  return NfcStExtensions::getInstance().getDefaultOffHostRoute();
 }
 
 /*******************************************************************************
@@ -563,44 +416,8 @@ static jboolean nativeNfcStExtensions_EnableSE(JNIEnv *e, jobject, jint se_id,
 ** Returns:         Handle of secure element.  values < 0 represent failure.
 **
 *******************************************************************************/
-static jboolean nativeNfcStExtensions_connectEE(JNIEnv *e, jobject,
-                                                jint cee_id) {
-  return StCardEmulationEmbedded::getInstance().connect(cee_id);
-}
-
-/*********************************************************************************
-** Function:        nativeNfcStExtensions_transceiveEE
-**
-** Description:     Get the list and status of pipes for a given host.
-**                  e: JVM environment.
-**                  o: Java object.
-**                  host_id: Host to investigate
-**
-** Returns:         Java object containing Pipes information
-**
-*******************************************************************************/
-static jbyteArray nativeNfcStExtensions_transceiveEE(JNIEnv *e, jobject,
-                                                     jint cee_id,
-                                                     jbyteArray data_cmd) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter;", __func__);
-
-  uint8_t recvBuffer[1024];
-  uint16_t recvBufferActualSize = 0;
-  ScopedByteArrayRW bytes(e, data_cmd);
-  bool rslt = false;
-
-  rslt = StCardEmulationEmbedded::getInstance().transceive(
-      cee_id, bytes.size(), reinterpret_cast<uint8_t *>(&bytes[0]),
-      recvBufferActualSize, recvBuffer);
-
-  jbyteArray result = e->NewByteArray(recvBufferActualSize);
-  if (result != NULL) {
-    e->SetByteArrayRegion(result, 0, recvBufferActualSize, (jbyte *)recvBuffer);
-  }
-
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s; exit: received data length =%d", __func__, recvBufferActualSize);
-  return result;
+static jboolean nativeNfcStExtensions_connectEE(JNIEnv *e, jobject) {
+  return StNdefNfcee::getInstance().connect();
 }
 
 /*******************************************************************************
@@ -614,77 +431,8 @@ static jbyteArray nativeNfcStExtensions_transceiveEE(JNIEnv *e, jobject,
 ** Returns:         Handle of secure element.  values < 0 represent failure.
 **
 *******************************************************************************/
-static jboolean nativeNfcStExtensions_disconnectEE(JNIEnv *e, jobject,
-                                                   jint cee_id) {
-  return StCardEmulationEmbedded::getInstance().disconnect(cee_id);
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_connectGate
-**
-** Description:     Connect/disconnect the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static jint nativeNfcStExtensions_connectGate(JNIEnv *e, jobject, jint host_id,
-                                              jint gate_id) {
-  jint result = NfcStExtensions::getInstance().connectGate(host_id, gate_id);
-  return result;
-}
-
-/*********************************************************************************
-** Function:        nativeNfcStExtensions_transceive
-**
-** Description:     Get the list and status of pipes for a given host.
-**                  e: JVM environment.
-**                  o: Java object.
-**                  host_id: Host to investigate
-**
-** Returns:         Java object containing Pipes information
-**
-*******************************************************************************/
-static jbyteArray nativeNfcStExtensions_transceive(JNIEnv *e, jobject,
-                                                   jint pipe_id, jint hciCmd,
-                                                   jbyteArray data_cmd) {
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s; enter;", __func__);
-
-  uint8_t recvBuffer[1024];
-  int32_t recvBufferActualSize = 0;
-  ScopedByteArrayRW bytes(e, data_cmd);
-  bool rslt = false;
-
-  rslt = NfcStExtensions::getInstance().transceive(
-      pipe_id, hciCmd, bytes.size(), reinterpret_cast<uint8_t *>(&bytes[0]),
-      recvBufferActualSize, recvBuffer);
-
-  jbyteArray result = e->NewByteArray(recvBufferActualSize);
-  if (result != NULL) {
-    e->SetByteArrayRegion(result, 0, recvBufferActualSize, (jbyte *)recvBuffer);
-  }
-
-  DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
-      "%s; exit: received data length =%d", __func__, recvBufferActualSize);
-  return result;
-}
-
-/*******************************************************************************
-**
-** Function:        nativeNfcStExtensions_disconnectGate
-**
-** Description:     Connect/disconnect the secure element.
-**                  e: JVM environment.
-**                  o: Java object.
-**
-** Returns:         Handle of secure element.  values < 0 represent failure.
-**
-*******************************************************************************/
-static void nativeNfcStExtensions_disconnectGate(JNIEnv *e, jobject,
-                                                 jint pipe_id) {
-  NfcStExtensions::getInstance().disconnectGate(pipe_id);
+static jboolean nativeNfcStExtensions_disconnectEE(JNIEnv *e, jobject) {
+  return StNdefNfcee::getInstance().disconnect();
 }
 
 /*******************************************************************************
@@ -749,12 +497,38 @@ static jbyteArray nativeNfcStExtensions_getNciConfig(JNIEnv *e, jobject,
 static int nativeNfcStExtensions_getAvailableHciHostList(JNIEnv *e, jobject,
                                                          jbyteArray nfceeId,
                                                          jbyteArray conInfo) {
-  uint8_t nfceeIdArray[3];
-  uint8_t conInfoArray[3];
+  uint8_t nfceeIdArray[NFA_EE_MAX_EE_SUPPORTED];
+  uint8_t conInfoArray[NFA_EE_MAX_EE_SUPPORTED];
   int num = 0;
 
   num = NfcStExtensions::getInstance().getAvailableHciHostList(nfceeIdArray,
                                                                conInfoArray);
+
+  e->SetByteArrayRegion(nfceeId, 0, num, (jbyte *)nfceeIdArray);
+  e->SetByteArrayRegion(conInfo, 0, num, (jbyte *)conInfoArray);
+  return num;
+}
+
+/*******************************************************************************
+**
+** Function:        nativeNfcStExtensions_getAvailableNfceeList
+**
+** Description:     Set a NCI parameter.
+**                  e: JVM environment.
+**                  o: Java object.
+**
+** Returns:         Handle of secure element.  values < 0 represent failure.
+**
+*******************************************************************************/
+static int nativeNfcStExtensions_getAvailableNfceeList(JNIEnv* e, jobject,
+                                                       jbyteArray nfceeId,
+                                                       jbyteArray conInfo) {
+  uint8_t nfceeIdArray[NFA_EE_MAX_EE_SUPPORTED];
+  uint8_t conInfoArray[NFA_EE_MAX_EE_SUPPORTED];
+  int num = 0;
+
+  num = NfcStExtensions::getInstance().getAvailableNfceeList(nfceeIdArray,
+                                                             conInfoArray);
 
   e->SetByteArrayRegion(nfceeId, 0, num, (jbyte *)nfceeIdArray);
   e->SetByteArrayRegion(conInfo, 0, num, (jbyte *)conInfoArray);
@@ -915,6 +689,22 @@ jbyteArray nativeNfcStExtensions_rawJniSeq(JNIEnv *e, jobject o, jint i,
   }
 }
 
+/*******************************************************************************
+**
+** Function:        nativeNfcStExtensions_checkNdefNfceeAvailable
+**
+** Description:     Checks if NDEF-NFCEE is available
+**                  e: JVM environment.
+**                  o: Java object.
+**
+** Returns:         NFCEE id of NDEF NFCEE is present, 0x00 otherwise
+**
+*******************************************************************************/
+static jboolean nativeNfcStExtensions_checkNdefNfceeAvailable(JNIEnv *e,
+                                                          jobject o) {
+  return StNdefNfcee::getInstance().checkNdefNfceeAvailable();
+}
+
 /*****************************************************************************
 **
 ** Description:     JNI functions
@@ -922,53 +712,43 @@ jbyteArray nativeNfcStExtensions_rawJniSeq(JNIEnv *e, jobject o, jint i,
 *****************************************************************************/
 static JNINativeMethod gMethods[] = {
     {"getFirmwareVersion", "()[B",
-     (void *)nativeNfcStExtensions_getFirmwareVersion},
-    {"getCRCConfiguration", "()[B",
-     (void *)nativeNfcStExtensions_getCRCConfiguration},
-    {"getHWVersion", "()[B", (void *)nativeNfcStExtensions_getHWVersion},
-    {"isUiccConnected", "()Z", (void *)nativeNfcStExtensions_isUiccConnected},
-    {"iseSEConnected", "()Z", (void *)nativeNfcStExtensions_iseSEConnected},
-    {"isSEConnected", "(I)Z", (void *)nativeNfcStExtensions_isSEConnected},
-    {"loopback", "()I", (void *)nativeNfcStExtensions_loopback},
-    {"getHceUserProp", "()I", (void *)nativeNfcStExtensions_getHceUserProp},
+     (void*)nativeNfcStExtensions_getFirmwareVersion},
+    {"getHWVersion", "()[B", (void*)nativeNfcStExtensions_getHWVersion},
+    {"isUiccConnected", "()Z", (void*)nativeNfcStExtensions_isUiccConnected},
+    {"iseSEConnected", "()Z", (void*)nativeNfcStExtensions_iseSEConnected},
+    {"isSEConnected", "(I)Z", (void*)nativeNfcStExtensions_isSEConnected},
     {"setRfConfiguration", "(I[B)V",
-     (void *)nativeNfcStExtensions_setRfConfiguration},
+     (void*)nativeNfcStExtensions_setRfConfiguration},
     {"getRfConfiguration", "([B)I",
-     (void *)nativeNfcStExtensions_getRfConfiguration},
-    {"setRfBitmap", "(I)V", (void *)nativeNfcStExtensions_setRfBitmap},
-    {"updatePipesInfo", "()I", (void *)nativeNfcStExtensions_updatePipesInfo},
-    {"setDefaultOffHostRoute", "(I)V",
-     (void *)nativeNfcStExtensions_setDefaultOffHostRoute},
-    {"getDefaultOffHostRoute", "()I",
-     (void *)nativeNfcStExtensions_getDefaultOffHostRoute},
+     (void*)nativeNfcStExtensions_getRfConfiguration},
     {"getProprietaryConfigSettings", "(III)Z",
-     (void *)nativeNfcStExtensions_getProprietaryConfigSettings},
+     (void*)nativeNfcStExtensions_getProprietaryConfigSettings},
     {"setProprietaryConfigSettings", "(IIIZ)V",
-     (void *)nativeNfcStExtensions_setProprietaryConfigSettings},
-    {"getPipesList", "(I[B)I", (void *)nativeNfcStExtensions_getPipesList},
-    {"getPipeInfo", "(II[B)V", (void *)nativeNfcStExtensions_getPipeInfo},
-    {"getATR", "()[B", (void *)nativeNfcStExtensions_getAtr},
-    {"EnableSE", "(IZ)Z", (void *)nativeNfcStExtensions_EnableSE},
-    {"connectEE", "(I)Z", (void *)nativeNfcStExtensions_connectEE},
-    {"transceiveEE", "(I[B)[B", (void *)nativeNfcStExtensions_transceiveEE},
-    {"disconnectEE", "(I)Z", (void *)nativeNfcStExtensions_disconnectEE},
-    {"connectGate", "(II)I", (void *)nativeNfcStExtensions_connectGate},
-    {"transceive", "(II[B)[B", (void *)nativeNfcStExtensions_transceive},
-    {"disconnectGate", "(I)V", (void *)nativeNfcStExtensions_disconnectGate},
-    {"setNciConfig", "(I[BI)V", (void *)nativeNfcStExtensions_setNciConfig},
-    {"getNciConfig", "(I)[B", (void *)nativeNfcStExtensions_getNciConfig},
+     (void*)nativeNfcStExtensions_setProprietaryConfigSettings},
+    {"getPipesList", "(I[B)I", (void*)nativeNfcStExtensions_getPipesList},
+    {"getPipeInfo", "(II[B)V", (void*)nativeNfcStExtensions_getPipeInfo},
+    {"getATR", "()[B", (void*)nativeNfcStExtensions_getAtr},
+    {"EnableSE", "(IZ)Z", (void*)nativeNfcStExtensions_EnableSE},
+    {"connectEE", "()Z", (void*)nativeNfcStExtensions_connectEE},
+    {"disconnectEE", "()Z", (void*)nativeNfcStExtensions_disconnectEE},
+    {"setNciConfig", "(I[BI)V", (void*)nativeNfcStExtensions_setNciConfig},
+    {"getNciConfig", "(I)[B", (void*)nativeNfcStExtensions_getNciConfig},
     {"getAvailableHciHostList", "([B[B)I",
-     (void *)nativeNfcStExtensions_getAvailableHciHostList},
+     (void*)nativeNfcStExtensions_getAvailableHciHostList},
     {"sendPropSetConfig", "(II[BI)V",
-     (void *)nativeNfcStExtensions_sendPropSetConfig},
+     (void*)nativeNfcStExtensions_sendPropSetConfig},
     {"sendPropGetConfig", "(II)[B",
-     (void *)nativeNfcStExtensions_sendPropGetConfig},
+     (void*)nativeNfcStExtensions_sendPropGetConfig},
     {"sendPropTestCmd", "(II[BI)[B",
-     (void *)nativeNfcStExtensions_sendPropTestCmd},
-    {"getCustomerData", "()[B", (void *)nativeNfcStExtensions_getCustomerData},
-    {"rawRfAuth", "(Z)Z", (void *)nativeNfcStExtensions_rawRfAuth},
-    {"rawRfMode", "(Z)Z", (void *)nativeNfcStExtensions_rawRfMode},
-    {"rawJniSeq", "(I[B)[B", (void *)nativeNfcStExtensions_rawJniSeq},
+     (void*)nativeNfcStExtensions_sendPropTestCmd},
+    {"getCustomerData", "()[B", (void*)nativeNfcStExtensions_getCustomerData},
+    {"rawRfAuth", "(Z)Z", (void*)nativeNfcStExtensions_rawRfAuth},
+    {"rawRfMode", "(Z)Z", (void*)nativeNfcStExtensions_rawRfMode},
+    {"rawJniSeq", "(I[B)[B", (void*)nativeNfcStExtensions_rawJniSeq},
+    {"checkNdefNfceeAvailable", "()Z",
+     (void*)nativeNfcStExtensions_checkNdefNfceeAvailable},
+    {"getAvailableNfceeList", "([B[B)I",
+     (void*)nativeNfcStExtensions_getAvailableNfceeList},
 };
 
 /*******************************************************************************

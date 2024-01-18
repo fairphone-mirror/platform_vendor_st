@@ -64,7 +64,9 @@ enum {
   NFA_DM_TIMEOUT_DISABLE_EVT,
   NFA_DM_API_SET_POWER_SUB_STATE_EVT,
   NFA_DM_API_SEND_RAW_VS_EVT,
+#ifdef ST21NFC
   NFA_DM_API_REG_RESTART_EVT,
+#endif
   NFA_DM_MAX_EVT
 };
 
@@ -135,6 +137,9 @@ typedef struct {
 typedef struct {
   NFC_HDR hdr;
   bool sleep_mode;
+#ifdef ST21NFC
+  bool lptd_mode;
+#endif
 } tNFA_DM_API_DEACTIVATE;
 
 /* data type for NFA_DM_API_SET_RF_DISC_DURATION_EVT */
@@ -173,10 +178,13 @@ typedef struct {
   tNFA_VSC_CBACK* p_cback;
   bool is_register;
 } tNFA_DM_API_REG_VSC;
+
+#ifdef ST21NFC
 typedef struct {
   NFC_HDR hdr;
   void* p_cback;
 } tNFA_DM_API_REG_RESTART;
+#endif
 
 /* data type for NFA_DM_API_SEND_VSC_EVT */
 typedef struct {
@@ -226,7 +234,9 @@ typedef union {
   tNFA_DM_API_REG_VSC reg_vsc;       /* NFA_DM_API_REG_VSC_EVT               */
   /* NFA_DM_API_SET_POWER_SUB_STATE_EVT */
   tNFA_DM_API_SET_POWER_SUB_STATE set_power_state;
+#ifdef ST21NFC
   tNFA_DM_API_REG_RESTART reg_restart; /* NFA_DM_API_REG_RESTART_EVT */
+#endif
 } tNFA_DM_MSG;
 
 /* DM RF discovery state */
@@ -410,6 +420,9 @@ typedef struct {
 
   TIMER_LIST_ENT tle; /* timer for waiting deactivation NTF               */
   TIMER_LIST_ENT kovio_tle; /* timer for Kovio bar code tag presence check */
+#ifdef ST21NFC
+  TIMER_LIST_ENT mifare_pc_tle; /* timer for MIFARE IDLE mode presence check*/
+#endif
 
   bool deact_pending; /* TRUE if deactivate while checking presence       */
   bool deact_notify_pending; /* TRUE if notify DEACTIVATED EVT while Stop rf
@@ -568,8 +581,8 @@ typedef struct {
   uint8_t deactivate_cmd_retry_count; /*number of times the deactivation cmd
                                          sent in case of error scenerio */
 
-  uint8_t power_state;         /* current screen/power  state */
-  uint32_t eDtaMode;           /* To enable the DTA type modes. */
+  uint8_t power_state; /* current screen/power  state */
+  uint32_t eDtaMode;   /* To enable the DTA type modes. */
   uint8_t pending_power_state; /* pending screen state change received in
                                   LISTEN_ACTIVE state which needs to be applied
                                   after current transaction is completed*/
@@ -656,8 +669,9 @@ bool nfa_dm_ndef_reg_hdlr(tNFA_DM_MSG* p_data);
 bool nfa_dm_ndef_dereg_hdlr(tNFA_DM_MSG* p_data);
 
 bool nfa_dm_act_reg_vsc(tNFA_DM_MSG* p_data);
+#ifdef ST21NFC
 bool nfa_dm_act_reg_restart(tNFA_DM_MSG* p_data);
-
+#endif
 bool nfa_dm_act_send_vsc(tNFA_DM_MSG* p_data);
 uint16_t nfa_dm_act_get_rf_disc_duration();
 bool nfa_dm_act_disable_timeout(tNFA_DM_MSG* p_data);

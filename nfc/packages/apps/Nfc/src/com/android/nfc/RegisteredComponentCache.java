@@ -24,24 +24,29 @@ import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
+import android.content.pm.PackageManager.ResolveInfoFlags;
 import android.content.pm.ResolveInfo;
 import android.content.res.Resources;
 import android.content.res.XmlResourceParser;
-import android.os.SystemProperties;
 import android.os.UserHandle;
+import android.sysprop.NfcProperties;
 import android.util.Log;
+
+import org.xmlpull.v1.XmlPullParser;
+import org.xmlpull.v1.XmlPullParserException;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import org.xmlpull.v1.XmlPullParser;
-import org.xmlpull.v1.XmlPullParserException;
 
-/** A cache of intent filters registered to receive the TECH_DISCOVERED dispatch. */
+/**
+ * A cache of intent filters registered to receive the TECH_DISCOVERED dispatch.
+ */
 public class RegisteredComponentCache {
     private static final String TAG = "RegisteredComponentCache";
     private static final boolean DEBUG =
-            SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
+            NfcProperties.debug_enabled().orElse(false);
 
     final Context mContext;
     final String mAction;
@@ -58,29 +63,28 @@ public class RegisteredComponentCache {
 
         generateComponentsList();
 
-        final BroadcastReceiver receiver =
-                new BroadcastReceiver() {
-                    @Override
-                    public void onReceive(Context context1, Intent intent) {
-                        generateComponentsList();
-                    }
-                };
+        final BroadcastReceiver receiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context1, Intent intent) {
+                generateComponentsList();
+            }
+        };
         mReceiver = new AtomicReference<BroadcastReceiver>(receiver);
         IntentFilter intentFilter = new IntentFilter();
         intentFilter.addAction(Intent.ACTION_PACKAGE_ADDED);
         intentFilter.addAction(Intent.ACTION_PACKAGE_CHANGED);
         intentFilter.addAction(Intent.ACTION_PACKAGE_REMOVED);
         intentFilter.addDataScheme("package");
-        mContext.registerReceiverAsUser(receiver, UserHandle.ALL, intentFilter, null, null);
+        mContext.registerReceiverForAllUsers(receiver, intentFilter, null, null);
         // Register for events related to sdcard installation.
         IntentFilter sdFilter = new IntentFilter();
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE);
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE);
-        mContext.registerReceiverAsUser(receiver, UserHandle.ALL, sdFilter, null, null);
+        mContext.registerReceiverForAllUsers(receiver, sdFilter, null, null);
         // Generate a new list upon switching users as well
         IntentFilter userFilter = new IntentFilter();
         userFilter.addAction(Intent.ACTION_USER_SWITCHED);
-        mContext.registerReceiverAsUser(receiver, UserHandle.ALL, userFilter, null, null);
+        mContext.registerReceiverForAllUsers(receiver, userFilter, null, null);
     }
 
     public static class ComponentInfo {
@@ -107,7 +111,7 @@ public class RegisteredComponentCache {
 
     /**
      * @return a collection of {@link RegisteredComponentCache.ComponentInfo} objects for all
-     *     registered authenticators.
+     * registered authenticators.
      */
     public ArrayList<ComponentInfo> getComponents() {
         synchronized (this) {
@@ -117,7 +121,9 @@ public class RegisteredComponentCache {
         }
     }
 
-    /** Stops the monitoring of package additions, removals and changes. */
+    /**
+     * Stops the monitoring of package additions, removals and changes.
+     */
     public void close() {
         final BroadcastReceiver receiver = mReceiver.getAndSet(null);
         if (receiver != null) {
@@ -143,18 +149,17 @@ public class RegisteredComponentCache {
     void generateComponentsList() {
         PackageManager pm;
         try {
-            UserHandle currentUser = new UserHandle(ActivityManager.getCurrentUser());
-            pm = mContext.createPackageContextAsUser("android", 0, currentUser).getPackageManager();
+            UserHandle currentUser = UserHandle.of(ActivityManager.getCurrentUser());
+            pm = mContext.createPackageContextAsUser("android", 0,
+                    currentUser).getPackageManager();
         } catch (NameNotFoundException e) {
             Log.e(TAG, "Could not create user package context");
             return;
         }
         ArrayList<ComponentInfo> components = new ArrayList<ComponentInfo>();
-        List<ResolveInfo> resolveInfos =
-                pm.queryIntentActivitiesAsUser(
-                        new Intent(mAction),
-                        PackageManager.GET_META_DATA,
-                        ActivityManager.getCurrentUser());
+        List<ResolveInfo> resolveInfos = pm.queryIntentActivitiesAsUser(new Intent(mAction),
+                ResolveInfoFlags.of(PackageManager.GET_META_DATA),
+                UserHandle.of(ActivityManager.getCurrentUser()));
         for (ResolveInfo resolveInfo : resolveInfos) {
             try {
                 parseComponentInfo(pm, resolveInfo, components);
@@ -174,9 +179,8 @@ public class RegisteredComponentCache {
         }
     }
 
-    void parseComponentInfo(
-            PackageManager pm, ResolveInfo info, ArrayList<ComponentInfo> components)
-            throws XmlPullParserException, IOException {
+    void parseComponentInfo(PackageManager pm, ResolveInfo info,
+            ArrayList<ComponentInfo> components) throws XmlPullParserException, IOException {
         ActivityInfo ai = info.activityInfo;
 
         XmlResourceParser parser = null;
@@ -186,12 +190,8 @@ public class RegisteredComponentCache {
                 throw new XmlPullParserException("No " + mMetaDataName + " meta-data");
             }
 
-            parseTechLists(
-                    pm.getResourcesForApplication(ai.applicationInfo),
-                    ai.packageName,
-                    parser,
-                    info,
-                    components);
+            parseTechLists(pm.getResourcesForApplication(ai.applicationInfo), ai.packageName,
+                    parser, info, components);
         } catch (NameNotFoundException e) {
             throw new XmlPullParserException("Unable to load resources for " + ai.packageName);
         } finally {
@@ -199,12 +199,8 @@ public class RegisteredComponentCache {
         }
     }
 
-    void parseTechLists(
-            Resources res,
-            String packageName,
-            XmlPullParser parser,
-            ResolveInfo resolveInfo,
-            ArrayList<ComponentInfo> components)
+    void parseTechLists(Resources res, String packageName, XmlPullParser parser,
+            ResolveInfo resolveInfo, ArrayList<ComponentInfo> components)
             throws XmlPullParserException, IOException {
         int eventType = parser.getEventType();
         while (eventType != XmlPullParser.START_TAG) {

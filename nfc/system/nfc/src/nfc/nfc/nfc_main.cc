@@ -71,7 +71,6 @@ extern void delete_stack_non_volatile_store(bool forceDelete);
 ** Declarations
 ****************************************************************************/
 tNFC_CB nfc_cb;
-
 #ifdef ST21NFC
 #if (NFC_RW_ONLY == FALSE)
 #define NFC_NUM_INTERFACE_MAP 3
@@ -237,7 +236,7 @@ void nfc_enabled(tNFC_STATUS nfc_status, NFC_HDR* p_init_rsp_msg) {
       goto plen_err;
     }
     /* we currently only support NCI of the same version.
-     * We may need to change this, when we support multiple version of NFCC */
+    * We may need to change this, when we support multiple version of NFCC */
 
     evt_data.enable.nci_version = nfc_cb.nci_version;
     STREAM_TO_UINT32(evt_data.enable.nci_features, p);
@@ -375,7 +374,7 @@ void nfc_enabled(tNFC_STATUS nfc_status, NFC_HDR* p_init_rsp_msg) {
       if (nfc_cb.nfc_state == NFC_STATE_W4_HAL_OPEN ||
           nfc_cb.nfc_state == NFC_STATE_CORE_INIT) {
 #else
-    if (nfc_cb.nfc_state == NFC_STATE_CORE_INIT) {
+      if (nfc_cb.nfc_state == NFC_STATE_CORE_INIT) {
 #endif
         /* report status after closing HAL */
         nfc_cb.p_hal->close();
@@ -838,7 +837,7 @@ tNFC_STATUS NFC_Enable(tNFC_RESPONSE_CBACK* p_cback) {
 ** Returns          nothing
 **
 *******************************************************************************/
-void NFC_Disable() {
+void NFC_Disable(void) {
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; nfc_state = %d", __func__, nfc_cb.nfc_state);
 

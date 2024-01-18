@@ -99,9 +99,7 @@ typedef struct {
 } tNFA_P2P_ACTIVATED;
 
 /* Data for NFA_P2P_DEACTIVATED_EVT */
-typedef struct {
-  tNFA_HANDLE handle;
-} tNFA_P2P_DEACTIVATED;
+typedef struct { tNFA_HANDLE handle; } tNFA_P2P_DEACTIVATED;
 
 /* Data for NFA_P2P_CONN_REQ_EVT */
 typedef struct {

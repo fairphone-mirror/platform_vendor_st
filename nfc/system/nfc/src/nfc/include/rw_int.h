@@ -202,7 +202,7 @@ typedef struct {
   uint16_t ndef_msg_len;    /* Lenght of NDEF Message */
   uint16_t
       max_ndef_msg_len; /* Maximum size of NDEF that can be written on the tag
-                         */
+                           */
   uint16_t ndef_header_offset; /* The offset on Tag where first NDEF tlv is
                                   present    */
   uint8_t ndef_block_written;  /* Last block where NDEF bytes are written */
@@ -220,10 +220,11 @@ typedef struct {
   uint8_t attr_seg; /* Tag segment for which attributes are prepared        */
   uint8_t
       lock_attr_seg; /* Tag segment for which lock attributes are prepared   */
-  uint8_t attr[T1T_BLOCKS_PER_SEGMENT]; /* byte information - Reserved/lock/otp
-                                           or data         */
-  uint8_t lock_attr[T1T_BLOCKS_PER_SEGMENT]; /* byte information - read only or
-                                                read write */
+  uint8_t
+      attr[T1T_BLOCKS_PER_SEGMENT]; /* byte information - Reserved/lock/otp or
+                                       data         */
+  uint8_t lock_attr
+      [T1T_BLOCKS_PER_SEGMENT]; /* byte information - read only or read write */
 #endif
 } tRW_T1T_CB;
 
@@ -362,14 +363,14 @@ typedef uint8_t tRW_T2T_LOCK_STATUS;
 #define RW_T2T_SUBSTATE_WAIT_SET_DYN_LOCK_BITS 0x1B
 
 typedef struct {
-  uint16_t offset;               /* Offset of the lock byte in the Tag */
-  uint16_t num_bits;             /* Number of lock bits in the lock byte */
+  uint16_t offset;              /* Offset of the lock byte in the Tag */
+  uint16_t num_bits;            /* Number of lock bits in the lock byte */
   uint16_t bytes_locked_per_bit; /* No. of tag bytes gets locked by a bit
                                     in this byte */
 } tRW_T2T_LOCK_INFO;
 
 typedef struct {
-  uint16_t offset;    /* Reserved bytes offset taken from Memory control TLV */
+  uint16_t offset;   /* Reserved bytes offset taken from Memory control TLV */
   uint16_t num_bytes; /* Number of reserved bytes as per the TLV */
 } tRW_T2T_RES_INFO;
 
@@ -418,8 +419,8 @@ typedef struct {
   uint8_t ndef_final_block[T2T_BLOCK_SIZE]; /* Buffer for ndef last block */
   uint8_t num_mem_tlvs;  /* Number of memory tlvs detected in the tag */
   uint8_t num_lockbytes; /* Number of dynamic lock bytes present in the tag */
-  uint8_t attr[RW_T2T_SEGMENT_SIZE]; /* byte information - Reserved/lock/otp or
-                                        data */
+  uint8_t attr
+      [RW_T2T_SEGMENT_SIZE]; /* byte information - Reserved/lock/otp or data */
   uint8_t lock_attr[RW_T2T_SEGMENT_SIZE];  /* byte information - read only or
                                               read write                   */
   uint8_t tlv_value[3];                    /* Read value field of TLV */
@@ -435,16 +436,17 @@ typedef struct {
                                    overwritting res bytes */
   uint16_t
       bytes_count; /* No. of bytes remaining to collect during tlv detect */
-  uint16_t terminator_byte_index; /* The offset of the tag where terminator tlv
-                                     may be added      */
-  uint16_t work_offset;           /* Working byte offset */
+  uint16_t
+      terminator_byte_index; /* The offset of the tag where terminator tlv may
+                                be added      */
+  uint16_t work_offset;      /* Working byte offset */
   uint16_t ndef_header_offset;
   uint16_t
       ndef_msg_offset;   /* Offset on Tag where first NDEF message is present */
   uint16_t ndef_msg_len; /* Lenght of NDEF Message */
   uint16_t
       max_ndef_msg_len; /* Maximum size of NDEF that can be written on the tag
-                         */
+                           */
   uint16_t new_ndef_msg_len; /* Lenght of new updating NDEF Message */
   uint16_t ndef_write_block;
   uint16_t prop_msg_len;      /* Proprietary tlv length */
@@ -654,14 +656,14 @@ typedef struct {
   TIMER_LIST_ENT timer; /* timeout for each API call */
   uint8_t uid[4];
   uint8_t selres;
-  uint8_t tlv_detect;        /* TLV type under detection */
-  uint16_t ndef_length;      /* length of NDEF data */
+  uint8_t tlv_detect;       /* TLV type under detection */
+  uint16_t ndef_length;     /* length of NDEF data */
   uint16_t ndef_start_pos;   /* NDEF start position */
   uint16_t ndef_first_block; /* Frst block containing the NDEF */
-  uint8_t* p_update_data;    /* pointer of data to update */
-  uint16_t rw_length;        /* remaining bytes to read/write */
-  uint16_t rw_offset;        /* remaining offset to read/write */
-  NFC_HDR* p_data_to_free;   /* GKI buffer to delete after done */
+  uint8_t* p_update_data;   /* pointer of data to update */
+  uint16_t rw_length;       /* remaining bytes to read/write */
+  uint16_t rw_offset;       /* remaining offset to read/write */
+  NFC_HDR* p_data_to_free;  /* GKI buffer to delete after done */
   tRW_MFC_BLOCK last_block_accessed;
   tRW_MFC_BLOCK next_block;
   uint8_t sector_authentified;
@@ -815,7 +817,7 @@ typedef struct {
   uint8_t gre_cc_content[8];
   uint16_t gre_ndef_tlv_pos;
   uint16_t gre_ndef_tlv_length;
-  uint16_t tlv_length; /* currently detected length        */
+  uint16_t tlv_length;      /* currently detected length        */
 
   uint16_t ndef_tlv_start_offset; /* offset of first byte of NDEF TLV */
   uint16_t ndef_tlv_last_offset;  /* offset of last byte of NDEF TLV  */
@@ -842,7 +844,11 @@ typedef struct {
 } tRW_CI_CB;
 #endif
 /* RW memory control blocks */
+#ifndef ST21NFC
+typedef union {
+#else
 typedef struct {
+#endif
   tRW_T1T_CB t1t;
   tRW_T2T_CB t2t;
   tRW_T3T_CB t3t;
@@ -922,6 +928,7 @@ void rw_t2t_handle_op_complete(void);
 extern void rw_t3t_process_timeout(TIMER_LIST_ENT* p_tle);
 extern tNFC_STATUS rw_t3t_select(uint8_t peer_nfcid2[NCI_RF_F_UID_LEN],
                                  uint8_t mrti_check, uint8_t mrti_update);
+void rw_t3t_handle_nci_poll_rsp(uint8_t nci_status);
 void rw_t3t_handle_nci_poll_ntf(uint8_t nci_status, uint8_t num_responses,
                                 uint8_t sensf_res_buf_size,
                                 uint8_t* p_sensf_res_buf);

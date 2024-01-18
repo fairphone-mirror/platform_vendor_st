@@ -29,6 +29,7 @@
 #undef LOG_INFO
 #undef LOG_WARNING
 #endif
+#include <android-base/properties.h>
 #include <android-base/stringprintf.h>
 #ifndef VENDOR_BUILD_FOR_FACTORY
 #include <android/hardware/nfc/1.1/INfc.h>
@@ -74,8 +75,8 @@ using NfcVendorConfigV1_1 = android::hardware::nfc::V1_1::NfcConfig;
 #endif
 using NfcVendorConfigV1_2 = android::hardware::nfc::V1_2::NfcConfig;
 #ifndef VENDOR_BUILD_FOR_FACTORY
-using android::hardware::hidl_vec;
 using android::hardware::nfc::V1_1::INfcClientCallback;
+using android::hardware::hidl_vec;
 using INfcAidl = ::aidl::android::hardware::nfc::INfc;
 using NfcAidlConfig = ::aidl::android::hardware::nfc::NfcConfig;
 using AidlPresenceCheckAlgorithm =
@@ -86,6 +87,10 @@ using NfcAidlEvent = ::aidl::android::hardware::nfc::NfcEvent;
 using NfcAidlStatus = ::aidl::android::hardware::nfc::NfcStatus;
 using ::aidl::android::hardware::nfc::NfcCloseType;
 using Status = ::ndk::ScopedAStatus;
+
+#define VERBOSE_VENDOR_LOG_PROPERTY "persist.nfc.vendor_debug_enabled"
+#define VERBOSE_VENDOR_LOG_ENABLED "true"
+#define VERBOSE_VENDOR_LOG_DISABLED "false"
 
 std::string NFC_AIDL_HAL_SERVICE_NAME = "android.hardware.nfc.INfc/default";
 #endif
@@ -190,6 +195,20 @@ class NfcClientCallback : public INfcClientCallback {
 };
 
 class NfcHalDeathRecipient : public hidl_death_recipient {
+#ifdef ST21NFC
+ private:
+  bool isShuttingdown() {
+    char val[PROPERTY_VALUE_MAX] = {0};
+    property_get("sys.powerctl", val, "");
+    ALOGD("sys.powerctl = %s", val);
+
+    if (!strncmp("shutdown", val, 8) || !strncmp("reboot", val, 6)) {
+      return true;
+    } else {
+      return false;
+    }
+  }
+#endif
  public:
   android::sp<android::hardware::nfc::V1_0::INfc> mNfcDeathHal;
   NfcHalDeathRecipient(android::sp<android::hardware::nfc::V1_0::INfc>& mHal) {
@@ -199,14 +218,27 @@ class NfcHalDeathRecipient : public hidl_death_recipient {
   virtual void serviceDied(
       uint64_t /* cookie */,
       const wp<::android::hidl::base::V1_0::IBase>& /* who */) {
-    ALOGE(
-        "NfcHalDeathRecipient::serviceDied - Nfc-Hal service died. Killing "
-        "NfcService");
     if (mNfcDeathHal) {
       mNfcDeathHal->unlinkToDeath(this);
     }
     mNfcDeathHal = NULL;
-    abort();
+#ifdef ST21NFC
+    if (isShuttingdown()) {
+      ALOGE(
+          "NfcHalDeathRecipient::serviceDied - skip Killing "
+          "NfcService");
+    } else {
+      ALOGE(
+          "NfcHalDeathRecipient::serviceDied - no skip Killing "
+          "NfcService");
+    exit(0);
+    }
+#else
+    ALOGE(
+        "NfcHalDeathRecipient::serviceDied - Nfc-Hal service died. Killing "
+        "NfcService");
+    exit(0);
+#endif
   }
   void finalize() {
     if (mNfcDeathHal) {
@@ -403,6 +435,7 @@ void NfcAdaptation::GetVendorConfigs(
                       ConfigValue((uint8_t)aidlConfigValue.offHostSIMPipeId));
     configMap.emplace(NAME_OFF_HOST_ESE_PIPE_ID,
                       ConfigValue((uint8_t)aidlConfigValue.offHostESEPipeId));
+
     configMap.emplace(NAME_ISO_DEP_MAX_TRANSCEIVE,
                       ConfigValue(aidlConfigValue.maxIsoDepTransceiveLength));
     if (aidlConfigValue.hostAllowlist.size() != 0) {
@@ -499,10 +532,10 @@ void NfcAdaptation::Initialize() {
   initializeGlobalDebugEnabledFlag();
   initializeNciResetTypeFlag();
 
+#ifndef ST21NFC
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf("%s: enter", func);
-#ifdef ST21NFC
-  LOG(INFO) << StringPrintf("%s; ver=%s nfa=%s st=130-20220408-22W12p2", func,
-                            "AndroidQ", "ST");
+#else
+  LOG(INFO) << StringPrintf("%s; ver=%s nfa=%s st=140-20231112-23W45p1", __func__, "AndroidQ", "ST");
 #endif
 
   nfc_storage_path = NfcConfig::getString(NAME_NFA_STORAGE, "/data/nfc");
@@ -577,12 +610,12 @@ void NfcAdaptation::Initialize() {
 
   GKI_init();
   GKI_enable();
-  GKI_create_task((TASKPTR)NFCA_TASK, BTU_TASK, (int8_t*)"NFCA_TASK", nullptr,
-                  0, (pthread_cond_t*)nullptr, nullptr);
+  GKI_create_task((TASKPTR)NFCA_TASK, BTU_TASK, (int8_t*)"NFCA_TASK", nullptr, 0,
+                  (pthread_cond_t*)nullptr, nullptr);
   {
     AutoThreadMutex guard(mCondVar);
-    GKI_create_task((TASKPTR)Thread, MMI_TASK, (int8_t*)"NFCA_THREAD", nullptr,
-                    0, (pthread_cond_t*)nullptr, nullptr);
+    GKI_create_task((TASKPTR)Thread, MMI_TASK, (int8_t*)"NFCA_THREAD", nullptr, 0,
+                    (pthread_cond_t*)nullptr, nullptr);
     mCondVar.wait();
   }
 
@@ -609,7 +642,10 @@ void NfcAdaptation::Finalize() {
   NfcConfig::clear();
 
 #ifndef VENDOR_BUILD_FOR_FACTORY
-  if (mHal != nullptr) {
+  if (mAidlHal != nullptr) {
+    AIBinder_unlinkToDeath(mAidlHal->asBinder().get(), mDeathRecipient.get(),
+                           this);
+  } else if (mHal != nullptr) {
     mNfcHalDeathRecipient->finalize();
   }
 #endif  // VENDOR_BUILD_FOR_FACTORY
@@ -641,6 +677,7 @@ void NfcAdaptation::DeviceShutdown() {
     mAidlHal->close(NfcCloseType::HOST_SWITCHED_OFF);
     AIBinder_unlinkToDeath(mAidlHal->asBinder().get(), mDeathRecipient.get(),
                            this);
+    mAidlHal = nullptr;
   } else {
     if (mHal_1_2 != nullptr) {
       mHal_1_2->closeForPowerOffCase();
@@ -708,14 +745,15 @@ uint32_t NfcAdaptation::Thread(__attribute__((unused)) uint32_t arg) {
   {
     ThreadCondVar CondVar;
     AutoThreadMutex guard(CondVar);
-    GKI_create_task((TASKPTR)nfc_task, NFC_TASK, (int8_t*)"NFC_TASK", nullptr,
-                    0, (pthread_cond_t*)CondVar, (pthread_mutex_t*)CondVar);
+    GKI_create_task((TASKPTR)nfc_task, NFC_TASK, (int8_t*)"NFC_TASK", nullptr, 0,
+                    (pthread_cond_t*)CondVar, (pthread_mutex_t*)CondVar);
     CondVar.wait();
   }
 
   NfcAdaptation::GetInstance().signal();
-
+#ifndef ST21NFC
   GKI_exit_task(GKI_get_taskid());
+#endif
   return 0;
 }
 
@@ -775,7 +813,7 @@ void NfcAdaptation::InitializeHalDeviceContext() {
   if (mHal == nullptr) {
     // Try get AIDL
     ::ndk::SpAIBinder binder(
-        AServiceManager_getService(NFC_AIDL_HAL_SERVICE_NAME.c_str()));
+        AServiceManager_waitForService(NFC_AIDL_HAL_SERVICE_NAME.c_str()));
     mAidlHal = INfcAidl::fromBinder(binder);
     if (mAidlHal != nullptr) {
       use_aidl = true;
@@ -854,11 +892,20 @@ void NfcAdaptation::HalOpen(tHAL_NFC_CBACK* p_hal_cback,
                  << ::aidl::android::hardware::nfc::toString(
                         static_cast<NfcAidlStatus>(
                             status.getServiceSpecificError()));
+    } else {
+      bool verbose_vendor_log =
+          android::base::GetProperty(VERBOSE_VENDOR_LOG_PROPERTY, "")
+                  .compare(VERBOSE_VENDOR_LOG_ENABLED)
+              ? false
+              : true;
+      mAidlHal->setEnableVerboseLogging(verbose_vendor_log);
+      DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
+          "%s: verbose_vendor_log=%u", __func__, verbose_vendor_log);
     }
   } else if (mHal_1_1 != nullptr) {
     mCallback = new NfcClientCallback(p_hal_cback, p_data_cback);
     mHal_1_1->open_1_1(mCallback);
-  } else {
+  } else if (mHal != nullptr) {
     mCallback = new NfcClientCallback(p_hal_cback, p_data_cback);
     mHal->open(mCallback);
   }
@@ -888,7 +935,7 @@ void NfcAdaptation::HalClose() {
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (mAidlHal != nullptr) {
     mAidlHal->close(NfcCloseType::DISABLE);
-  } else {
+  } else if (mHal != nullptr) {
     mHal->close();
   }
 #else
@@ -919,7 +966,7 @@ void NfcAdaptation::HalWrite(uint16_t data_len, uint8_t* p_data) {
     int ret;
     std::vector<uint8_t> aidl_data(p_data, p_data + data_len);
     mAidlHal->write(aidl_data, &ret);
-  } else {
+  } else if (mHal != nullptr) {
     ::android::hardware::nfc::V1_0::NfcData data;
     data.setToExternal(p_data, data_len);
     mHal->write(data);
@@ -953,7 +1000,7 @@ void NfcAdaptation::HalCoreInitialized(uint16_t data_len,
   if (mAidlHal != nullptr) {
     // AIDL coreInitialized doesn't send data to HAL.
     mAidlHal->coreInitialized();
-  } else {
+  } else if (mHal != nullptr) {
     hidl_vec<uint8_t> data;
     data.setToExternal(p_core_init_rsp_params, data_len);
     mHal->coreInitialized(data);
@@ -995,7 +1042,7 @@ bool NfcAdaptation::HalPrediscover() {
           << StringPrintf("%s wait for NFC_PRE_DISCOVER_CPLT_EVT", func);
       return true;
     }
-  } else {
+  } else if (mHal != nullptr) {
     mHal->prediscover();
   }
 
@@ -1032,7 +1079,7 @@ void NfcAdaptation::HalControlGranted() {
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (mAidlHal != nullptr) {
     LOG(ERROR) << StringPrintf("Unsupported function %s", func);
-  } else {
+  } else if (mHal != nullptr) {
     mHal->controlGranted();
   }
 #else
@@ -1061,7 +1108,7 @@ void NfcAdaptation::HalPowerCycle() {
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (mAidlHal != nullptr) {
     mAidlHal->powerCycle();
-  } else {
+  } else if (mHal != nullptr) {
     mHal->powerCycle();
   }
 #else
@@ -1104,7 +1151,13 @@ bool NfcAdaptation::DownloadFirmware() {
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; try open HAL", __func__);
   HalOpen(HalDownloadFirmwareCallback, HalDownloadFirmwareDataCallback);
+#ifdef ST21NFC
+  // wait up to 60s, if not opened in this delay, give up and close anyway.
+  mHalOpenCompletedEvent.wait(60000);
+  mHalOpenCompletedEvent.unlock();
+#else
   mHalOpenCompletedEvent.wait();
+#endif
 
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; try close HAL", __func__);
@@ -1177,7 +1230,7 @@ void NfcAdaptation::HalAidlBinderDiedImpl() {
                            this);
     mAidlHal = nullptr;
   }
-  abort();
+  exit(0);
 }
 
 // static
@@ -1249,6 +1302,9 @@ ThreadCondVar::ThreadCondVar() {
   pthread_condattr_t CondAttr;
 
   pthread_condattr_init(&CondAttr);
+#ifdef ST21NFC
+  pthread_condattr_setclock(&CondAttr, CLOCK_MONOTONIC);
+#endif
   pthread_cond_init(&mCondVar, &CondAttr);
 
   pthread_condattr_destroy(&CondAttr);
@@ -1278,6 +1334,34 @@ void ThreadCondVar::wait() {
   pthread_cond_wait(&mCondVar, *this);
   pthread_mutex_unlock(*this);
 }
+
+#ifdef ST21NFC
+bool ThreadCondVar::wait(long millisec) {
+  bool retVal = false;
+  struct timespec absoluteTime;
+
+  if (clock_gettime(CLOCK_MONOTONIC, &absoluteTime) == -1) {
+    LOG(ERROR) << StringPrintf("ThreadCondVar::wait: fail get time; errno=0x%X",
+                               errno);
+  } else {
+    absoluteTime.tv_sec += millisec / 1000;
+    long ns = absoluteTime.tv_nsec + ((millisec % 1000) * 1000000);
+    if (ns > 1000000000) {
+      absoluteTime.tv_sec++;
+      absoluteTime.tv_nsec = ns - 1000000000;
+    } else
+      absoluteTime.tv_nsec = ns;
+  }
+
+  int waitResult = pthread_cond_timedwait(&mCondVar, *this, &absoluteTime);
+  if ((waitResult != 0) && (waitResult != ETIMEDOUT))
+    LOG(ERROR) << StringPrintf("CondVar::wait: fail timed wait; error=0x%X",
+                               waitResult);
+  retVal = (waitResult == 0);  // waited successfully
+  if (retVal) pthread_mutex_unlock(*this);
+  return retVal;
+}
+#endif
 
 /*******************************************************************************
 **

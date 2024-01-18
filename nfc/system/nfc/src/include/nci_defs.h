@@ -27,8 +27,7 @@
 
 #include <stdint.h>
 
-/* Define the message header size for all NCI Commands and Notifications.
- */
+/* Define the message header size for all NCI Commands and Notifications. */
 #define NCI_MSG_HDR_SIZE 3  /* per NCI spec */
 #define NCI_DATA_HDR_SIZE 3 /* per NCI spec */
 #define NCI_MAX_PAYLOAD_SIZE 0xFE
@@ -159,16 +158,13 @@
 #define NCI_STATUS_UNKNOWN_OID 0x08
 #define NCI_STATUS_INVALID_PARAM 0x09
 #define NCI_STATUS_MSG_SIZE_TOO_BIG 0x0A
-
 #define NCI_STATUS_NOT_SUPPORTED 0x0B
-
 /* discovery */
 #define NCI_STATUS_ALREADY_STARTED 0xA0
 #define NCI_STATUS_ACTIVATION_FAILED 0xA1
 #define NCI_STATUS_TEAR_DOWN 0xA2
 /* RF Interface */
 #define NCI_STATUS_RF_FRAME_CORRUPTED 0x02
-
 #define NCI_STATUS_RF_TRANSMISSION_ERR 0xB0
 #define NCI_STATUS_RF_PROTOCOL_ERR 0xB1
 #define NCI_STATUS_TIMEOUT 0xB2
@@ -282,12 +278,14 @@
 #define NCI_DISCOVER_ACTION_DISABLE 0
 #define NCI_DISCOVER_ACTION_ENABLE 1
 
-#define NCI_RF_PARAM_ID_TECH_N_MODE 0x00 /* RF Technology and Mode   */
-#define NCI_RF_PARAM_ID_TX_BIT_RATE 0x01 /* Transmit Bit Rate        */
-#define NCI_RF_PARAM_ID_RX_BIT_RATE 0x02 /* Receive Bit Rate         */
-#define NCI_RF_PARAM_ID_B_DATA_EX_PARAM \
-  0x03 /* B Data Exchange config param  \
-        */
+/* RF Technology and Mode */
+#define NCI_RF_PARAM_ID_TECH_N_MODE 0x00
+/* Transmit Bit Rate */
+#define NCI_RF_PARAM_ID_TX_BIT_RATE 0x01
+/* Receive Bit Rate */
+#define NCI_RF_PARAM_ID_RX_BIT_RATE 0x02
+/* B Data Exchange config param */
+#define NCI_RF_PARAM_ID_B_DATA_EX_PARAM 0x03
 
 #define NCI_NFCEE_INTERFACE_APDU 0x00
 #define NCI_NFCEE_INTERFACE_HCI_ACCESS 0x01
@@ -326,6 +324,9 @@
 #define NCI_DEACTIVATE_TYPE_SLEEP 1     /* Sleep Mode    */
 #define NCI_DEACTIVATE_TYPE_SLEEP_AF 2  /* Sleep_AF Mode */
 #define NCI_DEACTIVATE_TYPE_DISCOVERY 3 /* Discovery     */
+#ifdef ST21NFC
+#define NCI_DEACTIVATE_TYPE_LPTD 4 /* LPTD     */
+#endif
 
 /**********************************************
  * NCI Deactivation Reasons
@@ -344,11 +345,12 @@ typedef uint8_t tNCI_EE_NTF_STATUS;
 typedef uint8_t tNCI_NFCEE_PL_CONFIG;
 
 /**********************************************
- * NCI Interface Mode
- **********************************************/
+* NCI Interface Mode
+**********************************************/
 #ifdef ST21NFC
 #define NCI_INTERFACE_MODE_POLL 1
 #endif
+
 #define NCI_INTERFACE_MODE_POLL_N_LISTEN 3
 
 /**********************************************
@@ -476,7 +478,6 @@ typedef uint8_t tNCI_DISCOVERY_TYPE;
 #define NCI_PARAM_ID_PF_RC 0x19
 #define NCI_PARAM_ID_PF_BAILOUT 0x19
 #define NCI_PARAM_ID_PF_DEVICES_LIMIT 0x1A
-
 #define NCI_PARAM_ID_PB_H_INFO 0x20
 #define NCI_PARAM_ID_PI_BIT_RATE 0x21
 

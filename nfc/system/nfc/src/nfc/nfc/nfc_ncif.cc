@@ -28,19 +28,23 @@
 #include <fcntl.h>
 #include <log/log.h>
 #include <sys/stat.h>
-
-#include "nfc_target.h"
+#include <sys/time.h>
 
 #include "include/debug_nfcsnoop.h"
 #include "nci_defs.h"
 #include "nci_hmsgs.h"
 #include "nfc_api.h"
 #include "nfc_int.h"
+#include "nfc_target.h"
 #include "rw_api.h"
 #include "rw_int.h"
 
 #ifndef VENDOR_BUILD_FOR_FACTORY
-#include <statslog.h>
+#ifdef ST21NFC
+#include <statslog_nfc_st.h>
+#else // ST21NFC
+#include <statslog_nfc.h>
+#endif // ST21NFC
 #include "metrics.h"
 #endif
 #ifdef ST21NFC
@@ -149,15 +153,7 @@ void nfc_ncif_cmd_timeout(void) {
     nfc_enabled(NFC_STATUS_FAILED, nullptr);
   }
 
-#ifndef ST21NFC
-  /* XXX maco since this failure is unrecoverable, abort the process */
-#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
-  // Do not abort if for fuzz testing -- this may have some undesired
-  // effect but this is the best we can do.
-#else
-  abort();
-#endif
-#else  // ST21NFC
+#ifdef ST21NFC
   /* XXX maco since this failure is unrecoverable, abort the process */
   if (!ncif_fw_reset) abort();
 #endif
@@ -355,8 +351,8 @@ uint8_t nfc_ncif_send_data(tNFC_CONN_CB* p_cb, NFC_HDR* p_data) {
                              (timer_end.tv_usec - timer_start.tv_usec) / 1000;
     memset(&timer_start, 0, sizeof(timer_start));
     memset(&timer_end, 0, sizeof(timer_end));
-    android::util::stats_write(android::util::NFC_HCE_TRANSACTION_OCCURRED,
-                               (int32_t)delta_time_ms);
+    nfc::stats::stats_write(nfc::stats::NFC_HCE_TRANSACTION_OCCURRED,
+                            (int32_t)delta_time_ms);
   }
 #endif
   return (NCI_STATUS_OK);
@@ -734,9 +730,9 @@ void nfc_ncif_event_status(tNFC_RESPONSE_EVT event, uint8_t status) {
 #ifndef VENDOR_BUILD_FOR_FACTORY
   if (event == NFC_NFCC_TIMEOUT_REVT && status == NFC_STATUS_HW_TIMEOUT) {
     uint32_t cmd_hdr = (nfc_cb.last_hdr[0] << 8) | nfc_cb.last_hdr[1];
-    android::util::stats_write(android::util::NFC_ERROR_OCCURRED,
-                               (int32_t)NCI_TIMEOUT, (int32_t)cmd_hdr,
-                               (int32_t)status);
+    nfc::stats::stats_write(nfc::stats::NFC_ERROR_OCCURRED,
+                            (int32_t)NCI_TIMEOUT, (int32_t)cmd_hdr,
+                            (int32_t)status);
   }
 #endif
   if (nfc_cb.p_resp_cback) {
@@ -763,8 +759,8 @@ void nfc_ncif_error_status(uint8_t conn_id, uint8_t status) {
     (*p_cb->p_cback)(conn_id, NFC_ERROR_CEVT, &nfc_conn);
   }
 #ifndef VENDOR_BUILD_FOR_FACTORY
-  android::util::stats_write(android::util::NFC_ERROR_OCCURRED,
-                             (int32_t)ERROR_NTF, (int32_t)0, (int32_t)status);
+  nfc::stats::stats_write(nfc::stats::NFC_ERROR_OCCURRED, (int32_t)ERROR_NTF,
+                          (int32_t)0, (int32_t)status);
 #endif  // VENDOR_BUILD_FOR_FACTORY
 }
 
@@ -925,9 +921,10 @@ byte SHALL contain HR1 as defined in [DIGITAL].
       p_pa->sel_rsp = *p++;
     }
 
-    if (len == (7 + p_pa->nfcid1_len + u8)) /* 2(sens_res) + 1(len) +
-                                               p_pa->nfcid1_len + 1(len) + u8 +
-                                               hr (1:len + 2) */
+    if (len ==
+        (7 + p_pa->nfcid1_len + u8)) /* 2(sens_res) + 1(len) +
+                                        p_pa->nfcid1_len + 1(len) + u8 + hr
+                                        (1:len + 2) */
     {
       p_pa->hr_len = *p++;
       if (p_pa->hr_len == NCI_T1T_HR_LEN) {
@@ -1035,9 +1032,18 @@ Available after Technology Detection
   } else if (NCI_DISCOVERY_TYPE_POLL_ACTIVE == p_param->mode) {
     acm_p = &p_param->param.acm_p;
 
+    /* Skip RF Tech Specific Parametres +
+     * Skip RF Technology mode, Tx , Rx baud rate & length params
+     * Byte 1         Byte 2     Byte 3    Byte 4
+     * Tech and Mode  Tx BR      Rx BR     Length of Act Param
+     */
+    p = p + len + 3;
+    plen = *p++;
     if (plen < 1) {
       goto invalid_packet;
     }
+    LOG(INFO) << StringPrintf(
+        "RF Tech Specific Params, plen: 0x%x, atr_res_len: 0x%x", plen, *p);
     plen--;
     acm_p->atr_res_len = *p++;
     if (acm_p->atr_res_len > 0) {
@@ -1287,7 +1293,7 @@ void nfc_ncif_proc_activate(uint8_t* p, uint8_t len) {
         pplen = p_pa_iso->ats_res_len;
         pp = &p_pa_iso->ats_res[NCI_ATS_T0_INDEX];
         t0 = p_pa_iso->ats_res[NCI_ATS_T0_INDEX];
-        pp++; /* T0 */
+        pp++;                           /* T0 */
         pplen--;
         if (t0 & NCI_ATS_TA_MASK) {
           if (pplen < 1) {
@@ -1440,8 +1446,8 @@ void nfc_ncif_proc_activate(uint8_t* p, uint8_t len) {
     if ((NFC_GetNCIVersion() == NCI_VERSION_2_0) &&
         ((mode == NCI_DISCOVERY_TYPE_POLL_ACTIVE) ||
          (mode == NCI_DISCOVERY_TYPE_LISTEN_ACTIVE))) {
-      p_pa_nfc->atr_res_len =
-          evt_data.activate.rf_tech_param.param.acm_p.atr_res_len;
+        p_pa_nfc->atr_res_len =
+                  evt_data.activate.rf_tech_param.param.acm_p.atr_res_len;
     } else {
       if (plen < 1) {
         evt_data.status = NCI_STATUS_FAILED;
@@ -1458,11 +1464,10 @@ void nfc_ncif_proc_activate(uint8_t* p, uint8_t len) {
       if ((NFC_GetNCIVersion() == NCI_VERSION_2_0) &&
           ((mode == NCI_DISCOVERY_TYPE_POLL_ACTIVE) ||
            (mode == NCI_DISCOVERY_TYPE_LISTEN_ACTIVE))) {
-        /* NCI 2.0 : ATR_RES is included in RF technology parameters in active
-         * mode */
-        memcpy(p_pa_nfc->atr_res,
-               evt_data.activate.rf_tech_param.param.acm_p.atr_res,
-               p_pa_nfc->atr_res_len);
+         /* NCI 2.0 : ATR_RES is included in RF technology parameters in active mode */
+         memcpy(p_pa_nfc->atr_res,
+                evt_data.activate.rf_tech_param.param.acm_p.atr_res,
+                p_pa_nfc->atr_res_len);
       } else {
         if (plen < p_pa_nfc->atr_res_len) {
           evt_data.status = NCI_STATUS_FAILED;
@@ -1721,14 +1726,19 @@ void nfc_ncif_proc_ee_discover_req(uint8_t* p, uint16_t plen) {
   tNFC_EE_DISCOVER_INFO* p_info;
   uint8_t u8;
 
-  DLOG_IF(INFO, nfc_debug_enabled)
-      << StringPrintf("%s; %d len:%d", __func__, *p, plen);
+  if (!plen) {
+    android_errorWriteLog(0x534e4554, "221856662");
+    return;
+  }
 
   if (*p > NFC_MAX_EE_DISC_ENTRIES) {
     android_errorWriteLog(0x534e4554, "122361874");
     LOG(ERROR) << __func__ << "Exceed NFC_MAX_EE_DISC_ENTRIES";
     return;
   }
+
+  DLOG_IF(INFO, nfc_debug_enabled)
+      << StringPrintf("%s; %d len:%d", __func__, *p, plen);
 
   if (p_cback) {
     u8 = *p;
@@ -1939,6 +1949,8 @@ void nfc_ncif_proc_reset_rsp(uint8_t* p, bool is_ntf) {
             << StringPrintf("%s; CORE_RESET_NTF restarting", __func__);
         (*(tNFC_RESTART_CBACK*)
               nfc_cb.p_restart_cback)();  // callback to ask restart
+        ncif_fw_reset = false;
+        return;
       }
 #endif
       nfc_ncif_cmd_timeout();
@@ -2069,11 +2081,23 @@ void nfc_ncif_proc_get_config_rsp(NFC_HDR* p_evt) {
   if (p_cback) {
     p = (uint8_t*)(p_evt + 1) + p_evt->offset;
     evt_data.get_config.status = *p++;
-    // evt_data.get_config.tlv_size = (p_evt->len - 1);  // Minus status ??
     evt_data.get_config.tlv_size = p_evt->len;
     evt_data.get_config.p_param_tlvs = p;
     (*p_cback)(NFC_GET_CONFIG_REVT, &evt_data);
   }
+}
+
+/*******************************************************************************
+**
+** Function         nfc_ncif_proc_t3t_polling_rsp
+**
+** Description      Handle NCI_MSG_RF_T3T_POLLING RSP
+**
+** Returns          void
+**
+*******************************************************************************/
+void nfc_ncif_proc_t3t_polling_rsp(uint8_t status) {
+  rw_t3t_handle_nci_poll_rsp(status);
 }
 
 /*******************************************************************************

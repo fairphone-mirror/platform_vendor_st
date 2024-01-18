@@ -186,9 +186,9 @@ typedef struct {
 
   const tNCI_DISCOVER_MAPS*
       p_disc_maps; /* NCI RF Discovery interface mapping */
-  uint8_t vs_interface[NFC_NFCC_MAX_NUM_VS_INTERFACE]; /* the NCI VS interfaces
-                                                          of NFCC    */
-  uint16_t nci_interfaces; /* the NCI interfaces of NFCC       */
+  uint8_t vs_interface
+      [NFC_NFCC_MAX_NUM_VS_INTERFACE]; /* the NCI VS interfaces of NFCC    */
+  uint16_t nci_interfaces;             /* the NCI interfaces of NFCC       */
   uint8_t nci_intf_extensions;
   uint8_t nci_intf_extension_map[NCI_INTERFACE_EXTENSION_MAX];
   uint8_t num_disc_maps; /* number of RF Discovery interface mappings */
@@ -202,7 +202,7 @@ typedef struct {
   TIMER_LIST_ENT deactivate_timer;   /* Timer to wait for deactivation */
 
   tNFC_STATE nfc_state;
-  bool reassembly;                      /* Reassemble fragmented data pkt */
+  bool reassembly; /* Reassemble fragmented data pkt */
   uint8_t last_hdr[NFC_SAVED_HDR_SIZE]; /* part of last NCI command header */
   uint8_t last_cmd[NFC_SAVED_CMD_SIZE]; /* part of last NCI command payload */
 #ifdef ST21NFC
@@ -306,6 +306,7 @@ extern void nfc_ncif_proc_get_routing(uint8_t* p, uint8_t len);
 extern void nfc_ncif_proc_conn_create_rsp(uint8_t* p, uint16_t plen,
                                           uint8_t dest_type);
 extern void nfc_ncif_report_conn_close_evt(uint8_t conn_id, tNFC_STATUS status);
+extern void nfc_ncif_proc_t3t_polling_rsp(uint8_t status);
 extern void nfc_ncif_proc_t3t_polling_ntf(uint8_t* p, uint16_t plen);
 extern void nfc_ncif_proc_reset_rsp(uint8_t* p, bool is_ntf);
 extern void nfc_ncif_proc_init_rsp(NFC_HDR* p_msg);

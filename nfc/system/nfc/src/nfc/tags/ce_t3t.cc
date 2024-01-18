@@ -22,17 +22,15 @@
  *  mode.
  *
  ******************************************************************************/
-#include <string.h>
-
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
 #include <log/log.h>
-
-#include "nfc_target.h"
+#include <string.h>
 
 #include "bt_types.h"
 #include "ce_api.h"
 #include "ce_int.h"
+#include "nfc_target.h"
 
 using android::base::StringPrintf;
 
@@ -703,8 +701,9 @@ void ce_t3t_data_cback(tNFC_DATA_CEVT* p_data) {
                      0) {
             LOG(ERROR) << StringPrintf(
                 "%s; received invalid T3t message (invalid NFCID2)", __func__);
-            p_nfcid2 = cmd_nfcid2; /* respond with ERROR using the NFCID2 from
-                                      the command message */
+            p_nfcid2 =
+                cmd_nfcid2; /* respond with ERROR using the NFCID2 from the
+                               command message */
           } else if (p_msg->len < block_list_start_offset) {
             /* Does not have minimum (including number_of_blocks field) */
             LOG(ERROR) << StringPrintf("%s; incomplete message", __func__);
@@ -899,9 +898,10 @@ tNFC_STATUS CE_T3tSetLocalNDEFMsg(bool read_only, uint32_t size_max,
   /* Save ndef attributes */
   else {
     p_cb->ndef_info.initialized = true;
-    p_cb->ndef_info.ln = size_current; /* Current length */
-    p_cb->ndef_info.nmaxb = (uint16_t)(
-        (size_max + 15) / T3T_MSG_BLOCKSIZE); /* Max length (in blocks) */
+    /* Current length */
+    p_cb->ndef_info.ln = size_current;
+    /* Max length (in blocks) */
+    p_cb->ndef_info.nmaxb = (uint16_t)((size_max + 15) / T3T_MSG_BLOCKSIZE);
     p_cb->ndef_info.rwflag =
         (read_only) ? T3T_MSG_NDEF_RWFLAG_RO : T3T_MSG_NDEF_RWFLAG_RW;
     p_cb->ndef_info.writef = T3T_MSG_NDEF_WRITEF_OFF;

@@ -305,6 +305,7 @@ uint8_t llcp_sdp_get_sap_by_name(char* p_name, uint8_t length) {
                                            "urn:nfc:sn:cl-echo-in", length))) {
         llcp_cb.dta_snl_resp = true;
       }
+
       return (sap);
     }
   }
@@ -464,47 +465,47 @@ tLLCP_STATUS llcp_sdp_proc_snl(uint16_t sdu_length, uint8_t* p) {
               }
             }
 #else
-          llcp_sdp_send_sdres(tid, sap);
-        }
-#endif
-            LOG(ERROR) << StringPrintf("%s; bad length (%d) in LLCP_SDREQ_TYPE",
-                                       __func__, length);
+            llcp_sdp_send_sdres(tid, sap);
           }
-          break;
-
-          case LLCP_SDRES_TYPE:
-            if ((length == LLCP_SDRES_LEN)     /* TID and SAP */
-                && (sdu_length >= 2 + length)) /* type, length, TID and SAP */
-            {
-              p_value = p;
-              BE_STREAM_TO_UINT8(tid, p_value);
-              BE_STREAM_TO_UINT8(sap, p_value);
-              llcp_sdp_return_sap(tid, sap);
-            } else {
-              LOG(ERROR) << StringPrintf(
-                  "%s; bad length (%d) in LLCP_SDRES_TYPE", __func__, length);
-            }
-            break;
-
-          default:
-            LOG(WARNING) << StringPrintf("%s; Unknown type (0x%x) is ignored",
-                                         __func__, type);
-            break;
+#endif
+          LOG(ERROR) << StringPrintf("%s; bad length (%d) in LLCP_SDREQ_TYPE",
+                                     __func__, length);
         }
+        break;
 
-        if (sdu_length >= 2 + length) /* type, length, value */
+      case LLCP_SDRES_TYPE:
+        if ((length == LLCP_SDRES_LEN)     /* TID and SAP */
+            && (sdu_length >= 2 + length)) /* type, length, TID and SAP */
         {
-          sdu_length -= 2 + length;
-          p += length;
+          p_value = p;
+          BE_STREAM_TO_UINT8(tid, p_value);
+          BE_STREAM_TO_UINT8(sap, p_value);
+          llcp_sdp_return_sap(tid, sap);
         } else {
-          break;
+          LOG(ERROR) << StringPrintf(
+              "%s; bad length (%d) in LLCP_SDRES_TYPE", __func__, length);
         }
+        break;
+
+      default:
+        LOG(WARNING) << StringPrintf("%s; Unknown type (0x%x) is ignored",
+                                     __func__, type);
+        break;
     }
 
-    if (sdu_length) {
-      LOG(ERROR) << StringPrintf("%s; Bad format of SNL", __func__);
-      return LLCP_STATUS_FAIL;
+    if (sdu_length >= 2 + length) /* type, length, value */
+    {
+      sdu_length -= 2 + length;
+      p += length;
     } else {
-      return LLCP_STATUS_SUCCESS;
+      break;
     }
   }
+
+  if (sdu_length) {
+    LOG(ERROR) << StringPrintf("%s; Bad format of SNL", __func__);
+    return LLCP_STATUS_FAIL;
+  } else {
+    return LLCP_STATUS_SUCCESS;
+  }
+}

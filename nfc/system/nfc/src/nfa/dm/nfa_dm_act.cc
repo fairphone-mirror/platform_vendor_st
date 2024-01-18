@@ -289,7 +289,9 @@ static void nfa_dm_nfc_response_cback(tNFC_RESPONSE_EVT event,
   tNFA_DM_CBACK_DATA dm_cback_data;
   tNFA_CONN_EVT_DATA conn_evt;
   uint8_t dm_cback_evt;
+#ifndef ST21NFC
   uint8_t max_ee = 0;
+#endif
 
   DLOG_IF(INFO, nfc_debug_enabled) << StringPrintf(
       "%s; %s(0x%x)", __func__, nfa_dm_nfc_revt_2_str(event).c_str(), event);
@@ -299,6 +301,7 @@ static void nfa_dm_nfc_response_cback(tNFC_RESPONSE_EVT event,
 
       /* NFC stack enabled. Enable nfa sub-systems */
       if (p_data->enable.status == NFC_STATUS_OK) {
+#ifndef ST21NFC
         if (nfa_ee_max_ee_cfg != 0) {
           if (nfa_dm_cb.get_max_ee) {
             max_ee = nfa_dm_cb.get_max_ee();
@@ -307,6 +310,7 @@ static void nfa_dm_nfc_response_cback(tNFC_RESPONSE_EVT event,
             }
           }
         }
+#endif
 
 #ifdef ST21NFC
         memcpy(nfa_dm_cb.manu_specific_info, p_data->enable.manu_specific_info,
@@ -373,11 +377,11 @@ static void nfa_dm_nfc_response_cback(tNFC_RESPONSE_EVT event,
       break;
 
 #if (NFC_NFCEE_INCLUDED == TRUE)
-    case NFC_NFCEE_DISCOVER_REVT: /* NFCEE Discover response */
-    case NFC_NFCEE_INFO_REVT:     /* NFCEE Discover Notification */
-    case NFC_EE_ACTION_REVT:      /* EE Action notification */
-    case NFC_NFCEE_MODE_SET_REVT: /* NFCEE Mode Set response */
-    case NFC_NFCEE_STATUS_REVT:   /* NFCEE Status notification*/
+    case NFC_NFCEE_DISCOVER_REVT:   /* NFCEE Discover response */
+    case NFC_NFCEE_INFO_REVT:       /* NFCEE Discover Notification */
+    case NFC_EE_ACTION_REVT:        /* EE Action notification */
+    case NFC_NFCEE_MODE_SET_REVT:   /* NFCEE Mode Set response */
+    case NFC_NFCEE_STATUS_REVT:     /* NFCEE Status notification*/
 #ifdef ST21NFC
     case NFC_NFCEE_FORCE_ROUTING_REVT:
 #endif
@@ -413,10 +417,10 @@ static void nfa_dm_nfc_response_cback(tNFC_RESPONSE_EVT event,
       break;
 
     case NFC_GEN_ERROR_REVT: /* generic error command or notification */
-#ifdef ST21NFC
-      if (p_data->status == 0xE1) {
-        LOG(ERROR) << __func__ << " - Got FW buffer overflow !";
-        NFC_RestartOrAbort();
+#ifdef ST21NFC_DTA
+      if (appl_dta_mode_flag) {
+        dm_cback_data.status = p_data->status;
+        (*nfa_dm_cb.p_dm_cback)(NFA_DM_GEN_ERROR_EVT, &dm_cback_data);
       }
 #endif
       break;
@@ -603,9 +607,11 @@ bool nfa_dm_set_config(tNFA_DM_MSG* p_data) {
   uint8_t buff[255];
   uint8_t* p = buff;
 
+#ifdef ST21NFC
   DLOG_IF(INFO, nfc_debug_enabled)
       << StringPrintf("%s; p_data->setconfig.param_id: 0x%02X", __func__,
                       p_data->setconfig.param_id);
+#endif
 
   tNFA_DM_CBACK_DATA dm_cback_data;
 
@@ -614,7 +620,7 @@ bool nfa_dm_set_config(tNFA_DM_MSG* p_data) {
     status = NFC_STATUS_FAILED;
   } else {
 #ifdef ST21NFC
-    // heck param Id value that indicates if custon config
+    // Check param Id value that indicates if custon config
     if (p_data->setconfig.param_id == 0xFF) {
       DLOG_IF(INFO, nfc_debug_enabled)
           << StringPrintf("%s; p_data->setconfig.p_data[0]: 0x%02X", __func__,
@@ -844,6 +850,9 @@ bool nfa_dm_act_deactivate(tNFA_DM_MSG* p_data) {
   /* Always allow deactivate to IDLE */
   /* Do not allow deactivate to SLEEP for T1T,NFCDEP, ISO15693 */
   if (p_data->deactivate.sleep_mode == false ||
+#ifdef ST21NFC
+      p_data->deactivate.lptd_mode == true ||
+#endif
       (nfa_dm_cb.disc_cb.activated_protocol != NFA_PROTOCOL_T1T &&
        (nfa_dm_cb.disc_cb.activated_protocol != NFA_PROTOCOL_NFC_DEP ||
         appl_dta_mode_flag) &&
@@ -866,6 +875,12 @@ bool nfa_dm_act_deactivate(tNFA_DM_MSG* p_data) {
       /* Only deactivate to IDLE is allowed in this state. */
       deact_type = NFA_DEACTIVATE_TYPE_IDLE;
     }
+#ifdef ST21NFC
+    if (p_data->deactivate.lptd_mode == true) {
+      /* Deactivate to LPTD presence check. */
+      deact_type = NFA_DEACTIVATE_TYPE_LPTD;
+    }
+#endif
 
     if ((nfa_dm_cb.disc_cb.activated_protocol == NFA_PROTOCOL_NFC_DEP) &&
         ((nfa_dm_cb.flags & NFA_DM_FLAGS_EXCL_RF_ACTIVE) == 0x00) &&
@@ -879,12 +894,19 @@ bool nfa_dm_act_deactivate(tNFA_DM_MSG* p_data) {
       }
       return true;
     } else {
-      if (nfa_dm_rf_deactivate(deact_type) == NFA_STATUS_OK) {
-        if (nfa_dm_cb.disc_cb.kovio_tle.in_use)
-          nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.kovio_tle);
-        nfa_rw_stop_presence_check_timer();
-        return true;
+#ifdef ST21NFC
+      if ((nfa_dm_cb.disc_cb.activated_protocol != NFC_PROTOCOL_KOVIO) ||
+          (nfa_dm_cb.disc_cb.disc_state == NFA_DM_RFST_POLL_ACTIVE)) {
+#endif
+        if (nfa_dm_rf_deactivate(deact_type) == NFA_STATUS_OK) {
+          if (nfa_dm_cb.disc_cb.kovio_tle.in_use)
+            nfa_sys_stop_timer(&nfa_dm_cb.disc_cb.kovio_tle);
+          nfa_rw_stop_presence_check_timer();
+          return true;
+        }
+#ifdef ST21NFC
       }
+#endif
     }
   }
 
@@ -930,13 +952,23 @@ bool nfa_dm_act_reg_vsc(tNFA_DM_MSG* p_data) {
   }
   return true;
 }
+
+#ifdef ST21NFC
+/*******************************************************************************
+**
+** Function         nfa_dm_act_reg_restart
+**
+** Description      Process registers restart callback
+**
+** Returns          TRUE
+**
+*******************************************************************************/
 bool nfa_dm_act_reg_restart(__attribute__((unused)) tNFA_DM_MSG* p_data) {
   LOG(INFO) << StringPrintf("%s; Restart CB registering", __func__);
-#ifdef ST21NFC
   NFC_RegRestartCback(p_data->reg_restart.p_cback);
-#endif
   return true;
 }
+#endif
 /*******************************************************************************
 **
 ** Function         nfa_dm_act_send_vsc
@@ -1345,7 +1377,9 @@ bool nfa_dm_act_start_rf_discovery(__attribute__((unused))
     evt_data.status = NFA_STATUS_OK;
     nfa_dm_conn_cback_event_notify(NFA_RF_DISCOVERY_STARTED_EVT, &evt_data);
   } else if (nfa_dm_cb.disc_cb.disc_state != NFA_DM_RFST_IDLE) {
+#ifdef ST21NFC
     nfa_dm_cb.disc_cb.disc_flags |= NFA_DM_DISC_FLAGS_ENABLED;
+#endif
     evt_data.status = NFA_STATUS_SEMANTIC_ERROR;
     nfa_dm_conn_cback_event_notify(NFA_RF_DISCOVERY_STARTED_EVT, &evt_data);
   } else {
@@ -1616,12 +1650,11 @@ static void nfa_dm_excl_disc_cback(tNFA_DM_RF_DISC_EVT event,
 
         nfa_dm_conn_cback_event_notify(NFA_ACTIVATED_EVT, &evt_data);
       } else {
-#ifdef ST21NFC
+        //Free bufffer if it has not yet been done to avoid buffer leak
         if (nfa_dm_cb.p_activate_ntf) {
           GKI_freebuf(nfa_dm_cb.p_activate_ntf);
           nfa_dm_cb.p_activate_ntf = nullptr;
         }
-#endif
         /* holding activation notification until sub-module is ready */
         nfa_dm_cb.p_activate_ntf =
             (uint8_t*)GKI_getbuf(sizeof(tNFC_ACTIVATE_DEVT));
@@ -1715,12 +1748,12 @@ static void nfa_dm_poll_disc_cback(tNFA_DM_RF_DISC_EVT event,
             p_data->activate.rf_tech_param.param.pa.sel_rsp;
       }
 
-#ifdef ST21NFC
+      //Free bufffer if it has not yet been done to avoid buffer leak
       if (nfa_dm_cb.p_activate_ntf) {
         GKI_freebuf(nfa_dm_cb.p_activate_ntf);
         nfa_dm_cb.p_activate_ntf = nullptr;
       }
-#endif
+
       /* holding activation notification until sub-module is ready */
       nfa_dm_cb.p_activate_ntf =
           (uint8_t*)GKI_getbuf(sizeof(tNFC_ACTIVATE_DEVT));

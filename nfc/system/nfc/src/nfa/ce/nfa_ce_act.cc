@@ -21,11 +21,10 @@
  *  This file contains the action functions the NFA_CE state machine.
  *
  ******************************************************************************/
-#include <log/log.h>
-#include <string.h>
-
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <log/log.h>
+#include <string.h>
 
 #include "ce_api.h"
 #include "ndef_utils.h"
@@ -525,8 +524,9 @@ tNFA_STATUS nfa_ce_start_listening(void) {
           /* register discovery callback to NFA DM */
           disc_handle = nfa_dm_add_rf_discover(
               listen_mask,
-              (tNFA_DM_DISC_HOST_ID)(
-                  p_cb->listen_info[listen_info_idx].ee_handle & 0x00FF),
+              (tNFA_DM_DISC_HOST_ID)(p_cb->listen_info[listen_info_idx]
+                                         .ee_handle &
+                                     0x00FF),
               nfa_ce_discovery_cback);
 
           if (disc_handle == NFA_HANDLE_INVALID)

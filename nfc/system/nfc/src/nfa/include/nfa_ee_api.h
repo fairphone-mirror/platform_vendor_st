@@ -48,8 +48,8 @@ enum {
   NFA_EE_STATUS_NTF_EVT,
   NFA_EE_FORCE_ROUTING_EVT,
 #endif
-  NFA_EE_ADD_AID_EVT, /* The status for adding an AID to a routing table entry
-                       */
+  NFA_EE_ADD_AID_EVT,  /* The status for adding an AID to a routing table entry
+                        */
   NFA_EE_REMOVE_AID_EVT,  /* The status for removing an AID from a routing table
                            */
   NFA_EE_ADD_SYSCODE_EVT, /* The status for adding an System Code to a routing
@@ -84,6 +84,9 @@ typedef uint8_t tNFA_EE_EVT;
 /* tNFA_NFCEE_INTERFACE values */
 /* HCI Access Interface*/
 #define NFA_EE_INTERFACE_HCI_ACCESS NFC_NFCEE_INTERFACE_HCI_ACCESS
+#ifdef ST21NFC
+#define NFA_EE_INTERFACE_APDU NFC_NFCEE_INTERFACE_APDU
+#endif
 typedef uint8_t tNFA_EE_INTERFACE;
 
 typedef uint8_t tNFA_EE_TAG;

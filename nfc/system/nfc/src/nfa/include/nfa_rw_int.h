@@ -140,14 +140,10 @@ typedef struct {
 } tNFA_RW_OP_PARAMS_WRITE_NDEF;
 
 /* NFA_RW_OP_SEND_RAW_FRAME params */
-typedef struct {
-  NFC_HDR* p_data;
-} tNFA_RW_OP_PARAMS_SEND_RAW_FRAME;
+typedef struct { NFC_HDR* p_data; } tNFA_RW_OP_PARAMS_SEND_RAW_FRAME;
 
 /* NFA_RW_OP_SET_TAG_RO params */
-typedef struct {
-  bool b_hard_lock;
-} tNFA_RW_OP_PARAMS_CONFIG_READ_ONLY;
+typedef struct { bool b_hard_lock; } tNFA_RW_OP_PARAMS_CONFIG_READ_ONLY;
 
 /* NFA_RW_OP_T1T_READ params */
 typedef struct {
@@ -166,9 +162,7 @@ typedef struct {
 } tNFA_RW_OP_PARAMS_T1T_WRITE;
 
 /* NFA_RW_OP_T2T_READ params */
-typedef struct {
-  uint8_t block_number;
-} tNFA_RW_OP_PARAMS_T2T_READ;
+typedef struct { uint8_t block_number; } tNFA_RW_OP_PARAMS_T2T_READ;
 
 /* NFA_RW_OP_T2T_WRITE params */
 typedef struct {
@@ -177,9 +171,7 @@ typedef struct {
 } tNFA_RW_OP_PARAMS_T2T_WRITE;
 
 /* NFA_RW_OP_T2T_SECTOR_SELECT params */
-typedef struct {
-  uint8_t sector_number;
-} tNFA_RW_OP_PARAMS_T2T_SECTOR_SELECT;
+typedef struct { uint8_t sector_number; } tNFA_RW_OP_PARAMS_T2T_SECTOR_SELECT;
 
 /* NFA_RW_OP_T2T_READ_DYN_LOCKS params */
 typedef struct {
@@ -315,7 +307,10 @@ typedef uint8_t tNFA_RW_NDEF_ST;
 
 #ifdef ST21NFC
 enum {
-  NFA_RW_MIFARE_PRES_CHECK_AUTH_OFF = 0,
+  NFA_RW_MIFARE_PRES_CHECK_NONE = 0,
+  NFA_RW_MIFARE_PRES_CHECK_START,
+  NFA_RW_MIFARE_PRES_CHECK_NORMAL,
+  NFA_RW_MIFARE_PRES_CHECK_IDLE,
   NFA_RW_MIFARE_PRES_CHECK_AUTH_TX,
   NFA_RW_MIFARE_PRES_CHECK_AUTH_ON
 };
@@ -336,12 +331,6 @@ typedef struct {
   tNFC_RF_TECH_N_MODE activated_tech_mode; /* activated technology and mode */
 
 #ifdef ST21NFC
-  int pres_check_iso_dep_nak_count;
-  bool pres_check_iso_dep_nak;
-  int pres_check_iso_dep_nak_err_cnt;
-  int pres_check_tag_err_count;
-  bool pres_check_tag;
-
   int mifare_pres_check_status;
   uint8_t mifare_auth_cmd[12];
 

@@ -221,6 +221,7 @@ static void rw_ci_data_cback(__attribute__((unused)) uint8_t conn_id,
 
         (*(rw_cb.p_cback))(RW_CI_PRESENCE_CHECK_EVT, &rw_data);
       } else if (p_ci->state != RW_CI_STATE_IDLE) {
+        rw_data.status = NFC_STATUS_FAILED;
         rw_ci_handle_error(rw_data.status, 0, 0);
       } else {
         p_ci->state = RW_CI_STATE_IDLE;

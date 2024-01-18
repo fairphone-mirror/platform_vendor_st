@@ -13,33 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/**
- * ****************************************************************************
- *
- * <p>The original Work has been changed by ST Microelectronics S.A.
- *
- * <p>Copyright (C) 2017 ST Microelectronics S.A.
- *
- * <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
- * except in compliance with the License. You may obtain a copy of the License at
- *
- * <p>http://www.apache.org/licenses/LICENSE-2.0
- *
- * <p>Unless required by applicable law or agreed to in writing, software distributed under the
- * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either
- * express or implied. See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * <p>****************************************************************************
- */
 package com.android.nfc.cardemulation;
 
-import android.os.SystemProperties;
+import android.sysprop.NfcProperties;
 import android.util.Log;
 import android.util.SparseArray;
 import android.util.proto.ProtoOutputStream;
 import com.android.nfc.NfcService;
 import com.android.nfc.NfcStatsLog;
+
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -53,7 +35,7 @@ public class AidRoutingManager {
 
     static final String TAG = "HCENfc_AidRoutingManager";
 
-    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
+    static final boolean DBG = NfcProperties.debug_enabled().orElse(false);
 
     static final int ROUTE_HOST = 0x00;
 
@@ -383,7 +365,6 @@ public class AidRoutingManager {
     }
 
     public boolean configureRouting(HashMap<String, AidEntry> aidMap, boolean force) {
-
         // Reset overflow switch, if still needed, it will be computed here
         NfcService.getInstance().resetOverflowSwitchInformation();
 
@@ -394,13 +375,23 @@ public class AidRoutingManager {
 
         // Retrieve last default route value, it might have been modified by
         // user
-        mDefaultRoute = NfcService.getInstance().getDefaultAidRoute();
+        int newDefaultRoute = NfcService.getInstance().getDefaultAidRoute();
+        // mDefaultRoute = NfcService.getInstance().getDefaultAidRoute();
         // Initialize list with default route so that it is the first route
         // checked
-        if (mDefaultRoute == 0xFF) {
-            mDefaultRoute = doGetDefaultRouteDestination();
+        if (newDefaultRoute == 0xFF) {
+            newDefaultRoute = doGetDefaultRouteDestination();
         }
-        mDefaultRoute = NfcService.getInstance().getConnectedNfceeId(mDefaultRoute);
+        newDefaultRoute = NfcService.getInstance().getConnectedNfceeId(newDefaultRoute);
+
+        if (mDefaultRoute != newDefaultRoute) {
+            if (DBG)
+                Log.d(
+                        TAG,
+                        "configureRouting() - Default AID route modified since last check, force update");
+            force = true;
+        }
+        mDefaultRoute = newDefaultRoute;
 
         mDefaultIsoDepRoute = NfcService.getInstance().getDefaultIsoDepRoute();
         // Initialize list with default route so that it is the first route

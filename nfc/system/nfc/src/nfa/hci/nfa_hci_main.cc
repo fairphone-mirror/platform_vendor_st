@@ -21,10 +21,9 @@
  *  This is the main implementation file for the NFA HCI.
  *
  ******************************************************************************/
-#include <string.h>
-
 #include <android-base/stringprintf.h>
 #include <base/logging.h>
+#include <string.h>
 
 #include "nfa_dm_int.h"
 #include "nfa_ee_api.h"
@@ -43,6 +42,10 @@ extern bool nfc_debug_enabled;
 *****************************************************************************/
 
 tNFA_HCI_CB nfa_hci_cb;
+#ifdef ST21NFC
+pthread_mutex_t nfa_hci_mutex;
+#endif
+
 
 #ifndef NFA_HCI_NV_READ_TIMEOUT_VAL
 #define NFA_HCI_NV_READ_TIMEOUT_VAL 1000
@@ -196,6 +199,12 @@ void nfa_hci_init(void) {
 
   nfa_hci_cb.hci_state = NFA_HCI_STATE_STARTUP;
   nfa_hci_cb.num_nfcee = NFA_HCI_MAX_HOST_IN_NETWORK;
+
+  #ifdef ST21NFC
+  /* Initialize Mutex to protect nfa_hci_cb.hci_state change */
+  nfa_hci_mutex = PTHREAD_MUTEX_INITIALIZER;
+  #endif
+
   /* register message handler on NFA SYS */
   nfa_sys_register(NFA_ID_HCI, &nfa_hci_sys_reg);
 }
@@ -522,14 +531,20 @@ void nfa_hci_startup_complete(tNFA_STATUS status) {
     nfa_sys_cback_notify_nfcc_power_mode_proc_complete(NFA_ID_HCI);
   } else {
     evt_data.hci_init.status = status;
-
+#ifdef ST21NFC
+    pthread_mutex_lock(&nfa_hci_mutex);
+    if (status == NFA_STATUS_OK)
+      nfa_hci_cb.hci_state = NFA_HCI_STATE_IDLE;
+    else
+      nfa_hci_cb.hci_state = NFA_HCI_STATE_DISABLED;
+    pthread_mutex_unlock(&nfa_hci_mutex);
+#endif
     nfa_hciu_send_to_all_apps(NFA_HCI_INIT_EVT, &evt_data);
     nfa_sys_cback_notify_enable_complete(NFA_ID_HCI);
   }
 
   if (status == NFA_STATUS_OK)
     nfa_hci_cb.hci_state = NFA_HCI_STATE_IDLE;
-
   else
     nfa_hci_cb.hci_state = NFA_HCI_STATE_DISABLED;
 }
@@ -984,7 +999,7 @@ static void nfa_hci_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
     case NFA_HCI_ADMIN_PIPE:
       /* Check if data packet is a command, response or event */
       if (nfa_hci_cb.type == NFA_HCI_COMMAND_TYPE) {
-        nfa_hci_handle_admin_gate_cmd(p);
+        nfa_hci_handle_admin_gate_cmd(p, pkt_len);
       } else if (nfa_hci_cb.type == NFA_HCI_RESPONSE_TYPE) {
         nfa_hci_handle_admin_gate_rsp(p, (uint8_t)pkt_len);
       } else if (nfa_hci_cb.type == NFA_HCI_EVENT_TYPE) {
@@ -999,7 +1014,7 @@ static void nfa_hci_conn_cback(uint8_t conn_id, tNFC_CONN_EVT event,
     case NFA_HCI_LINK_MANAGEMENT_PIPE:
       /* We don't send Link Management commands, we only get them */
       if (nfa_hci_cb.type == NFA_HCI_COMMAND_TYPE)
-        nfa_hci_handle_link_mgm_gate_cmd(p);
+        nfa_hci_handle_link_mgm_gate_cmd(p, pkt_len);
       break;
 
     default:

@@ -46,6 +46,9 @@ extern void nativeNfcTag_registerNdefTypeHandler();
 extern void nativeNfcTag_deregisterNdefTypeHandler();
 extern void startRfDiscovery(bool isStart);
 extern bool isDiscoveryStarted();
+#ifdef ST21NFC_DTA
+extern bool gIsDtaEnabled;
+#endif
 }  // namespace android
 
 PeerToPeer PeerToPeer::sP2p;
@@ -109,6 +112,16 @@ void PeerToPeer::initialize() {
 
   if (NfcConfig::hasKey(NAME_P2P_LISTEN_TECH_MASK))
     mP2pListenTechMask = NfcConfig::getUnsigned(NAME_P2P_LISTEN_TECH_MASK);
+
+#ifdef ST21NFC_DTA
+  if (gIsDtaEnabled == true) {
+    mP2pListenTechMask &= ~NFA_TECHNOLOGY_MASK_ACTIVE;
+    mP2pListenTechMask |= (NFA_TECHNOLOGY_MASK_A | NFA_TECHNOLOGY_MASK_F);
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("%s; P2P listen tech=0x%X for DTA SNEP testing",
+                        __func__, mP2pListenTechMask);
+  }
+#endif
 }
 
 /*******************************************************************************
@@ -530,11 +543,6 @@ bool PeerToPeer::createClient(tJNI_HANDLE jniHandle, uint16_t miu, uint8_t rw) {
   mMutex.unlock();
 
   if (client == NULL) {
-    LOG(ERROR) << StringPrintf("%s: fail", fn);
-    return (false);
-  }
-
-  if (i == sMax) {
     LOG(ERROR) << StringPrintf("%s: fail", fn);
     return (false);
   }
@@ -978,7 +986,7 @@ bool PeerToPeer::disconnectConnOriented(tJNI_HANDLE jniHandle) {
     return (false);
   }
 
-  // If this is a client, he may not be connected yet, so unblock him just in
+  // If this is a client, it may not be connected yet, so unblock it just in
   // case
   if (((pClient = findClient(jniHandle)) != NULL) && (pClient->mIsConnecting)) {
     SyncEventGuard guard(pClient->mConnectingEvent);
@@ -1105,6 +1113,16 @@ void PeerToPeer::resetP2pListenMask() {
                        NFA_TECHNOLOGY_MASK_F_ACTIVE;
   if (NfcConfig::hasKey("P2P_LISTEN_TECH_MASK"))
     mP2pListenTechMask = NfcConfig::getUnsigned("P2P_LISTEN_TECH_MASK");
+
+#ifdef ST21NFC_DTA
+  if (gIsDtaEnabled == true) {
+    mP2pListenTechMask &= ~NFA_TECHNOLOGY_MASK_ACTIVE;
+    mP2pListenTechMask |= (NFA_TECHNOLOGY_MASK_A | NFA_TECHNOLOGY_MASK_F);
+    DLOG_IF(INFO, nfc_debug_enabled)
+        << StringPrintf("%s; P2P listen tech=0x%X for DTA SNEP testing",
+                        __func__, mP2pListenTechMask);
+  }
+#endif
 }
 
 /*******************************************************************************
@@ -1668,7 +1686,11 @@ bool P2pServer::accept(PeerToPeer::tJNI_HANDLE serverJniHandle,
   tNFA_STATUS nfaStat = NFA_STATUS_OK;
 
   sp<NfaConn> connection = allocateConnection(connJniHandle);
+#ifndef ST21NFC
+  if (connection == NULL) {
+#else
   if (connection == nullptr) {
+#endif
     LOG(ERROR) << StringPrintf("%s: failed to allocate new server connection",
                                fn);
     return false;

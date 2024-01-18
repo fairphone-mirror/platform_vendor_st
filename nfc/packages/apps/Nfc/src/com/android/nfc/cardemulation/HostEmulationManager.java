@@ -13,26 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
-/**
- * ****************************************************************************
- *
- * <p>The original Work has been changed by ST Microelectronics S.A.
- *
- * <p>Copyright (C) 2017 ST Microelectronics S.A.
- *
- * <p>Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
- * except in compliance with the License. You may obtain a copy of the License at
- *
- * <p>http://www.apache.org/licenses/LICENSE-2.0
- *
- * <p>Unless required by applicable law or agreed to in writing, software distributed under the
- * License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either
- * express or implied. See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * <p>****************************************************************************
- */
 package com.android.nfc.cardemulation;
 
 import android.app.KeyguardManager;
@@ -42,6 +22,7 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.nfc.cardemulation.CardEmulation;
 import android.nfc.cardemulation.HostApduService;
+import android.nfc.cardemulation.Utils;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
@@ -50,8 +31,8 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.PowerManager;
 import android.os.RemoteException;
-import android.os.SystemProperties;
 import android.os.UserHandle;
+import android.sysprop.NfcProperties;
 import android.util.Log;
 import android.util.proto.ProtoOutputStream;
 import com.android.nfc.NfcService;
@@ -64,7 +45,7 @@ import java.util.ArrayList;
 
 public class HostEmulationManager {
     static final String TAG = "HCENfc_HostEmulationManager";
-    static final boolean DBG = SystemProperties.getBoolean("persist.nfc.debug_enabled", false);
+    static final boolean DBG = NfcProperties.debug_enabled().orElse(false);
 
     static final int STATE_IDLE = 0;
     static final int STATE_W4_SELECT = 1;
@@ -72,7 +53,7 @@ public class HostEmulationManager {
     static final int STATE_W4_DEACTIVATE = 3;
     static final int STATE_XFER = 4;
 
-    /** Minimum AID lenth as per ISO7816 */
+    /** Minimum AID length as per ISO7816 */
     static final int MINIMUM_AID_LENGTH = 5;
 
     /** Length of Select APDU header including length byte */
@@ -130,7 +111,7 @@ public class HostEmulationManager {
         mLock = new Object();
         mAidCache = aidCache;
         mState = STATE_IDLE;
-        mKeyguard = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        mKeyguard = context.getSystemService(KeyguardManager.class);
         mPowerManager = context.getSystemService(PowerManager.class);
     }
 
@@ -139,12 +120,16 @@ public class HostEmulationManager {
         new Handler(Looper.getMainLooper())
                 .post(
                         () -> {
-                            if (service != null && DBG) {
+                            if (DBG && (service != null))
                                 Log.d(
                                         TAG,
                                         "onPreferredPaymentServiceChanged() - service: "
                                                 + service.flattenToString());
-                            }
+                            else if (DBG)
+                                Log.d(
+                                        TAG,
+                                        "onPreferredPaymentServiceChanged() - service: " + "null");
+
                             synchronized (mLock) {
                                 if (service != null) {
                                     bindPaymentServiceLocked(userId, service);
@@ -157,11 +142,12 @@ public class HostEmulationManager {
 
     /** Preferred foreground service changed */
     public void onPreferredForegroundServiceChanged(int userId, ComponentName service) {
-        if (DBG)
+        if (DBG && (service != null))
             Log.d(
                     TAG,
                     "onPreferredForegroundServiceChanged() - service: "
                             + service.flattenToString());
+        else if (DBG) Log.d(TAG, "onPreferredForegroundServiceChanged() - service: " + "null");
 
         synchronized (mLock) {
             if (service != null) {
@@ -217,7 +203,9 @@ public class HostEmulationManager {
                     // Resolve to default
                     // Check if resolvedService requires unlock
                     StApduServiceInfo defaultServiceInfo = resolveInfo.defaultService;
-                    if (defaultServiceInfo.requiresUnlock() && mKeyguard.isKeyguardLocked()) {
+                    if ((defaultServiceInfo.requiresUnlock()
+                            || NfcService.getInstance().isSecureNfcEnabled())
+                          && mKeyguard.isKeyguardLocked()) {
                         NfcService.getInstance().sendRequireUnlockIntent();
                         NfcService.getInstance().sendData(AID_NOT_FOUND);
                         if (DBG) Log.d(TAG, "onHostEmulationData() - !show toast");
@@ -225,7 +213,6 @@ public class HostEmulationManager {
                         return;
                     }
                     if (defaultServiceInfo.requiresScreenOn() && !mPowerManager.isScreenOn()) {
-                        NfcService.getInstance().sendRequireUnlockIntent();
                         NfcService.getInstance().sendData(AID_NOT_FOUND);
                         if (DBG) Log.d(TAG, "requiresScreenOn()!");
                         return;
@@ -256,6 +243,7 @@ public class HostEmulationManager {
                     // Ask the user to confirm.
                     // Just ignore all future APDUs until we resolve to only one
                     mState = STATE_W4_DEACTIVATE;
+                    NfcStatsLog.write(NfcStatsLog.NFC_AID_CONFLICT_OCCURRED, selectAid);
                     launchResolver(
                             (ArrayList<StApduServiceInfo>) resolveInfo.services,
                             null,
@@ -266,8 +254,9 @@ public class HostEmulationManager {
             switch (mState) {
                 case STATE_W4_SELECT:
                     if (selectAid != null) {
+                        int uid = resolvedServiceInfo.getUid();
                         UserHandle user =
-                                UserHandle.getUserHandleForUid(resolvedServiceInfo.getUid());
+                                UserHandle.getUserHandleForUid(uid);
                         Messenger existingService =
                                 bindServiceIfNeededLocked(user.getIdentifier(), resolvedService);
                         if (existingService != null) {
@@ -285,12 +274,14 @@ public class HostEmulationManager {
                             NfcStatsLog.write(
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED,
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED__CATEGORY__HCE_PAYMENT,
-                                    "HCE");
+                                    "HCE",
+                                    uid);
                         } else {
                             NfcStatsLog.write(
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED,
                                     NfcStatsLog.NFC_CARDEMULATION_OCCURRED__CATEGORY__HCE_OTHER,
-                                    "HCE");
+                                    "HCE",
+                                    uid);
                         }
                     } else {
                         Log.d(
@@ -465,7 +456,9 @@ public class HostEmulationManager {
     }
 
     void bindPaymentServiceLocked(int userId, ComponentName service) {
-        if (DBG) Log.d(TAG, "bindPaymentServiceLocked() - service: " + service.flattenToString());
+        if (DBG && (service != null))
+            Log.d(TAG, "bindPaymentServiceLocked() - service: " + service.flattenToString());
+        else if (DBG) Log.d(TAG, "bindPaymentServiceLocked() - service: " + "null");
 
         unbindPaymentServiceLocked();
 
@@ -550,7 +543,7 @@ public class HostEmulationManager {
                         TAG,
                         "findSelectAid() - Selecting next, last or previous AID occurrence is not supported");
             }
-            int aidLength = data[4];
+            int aidLength = Byte.toUnsignedInt(data[4]);
             if (data.length < SELECT_APDU_HDR_LENGTH + aidLength) {
                 return null;
             }
@@ -564,11 +557,16 @@ public class HostEmulationManager {
                 @Override
                 public void onServiceConnected(ComponentName name, IBinder service) {
 
-                    if (DBG)
+                    if (DBG && (name != null))
                         Log.d(
                                 TAG,
                                 "ServiceConnection(mPaymentConnection) - onServiceConnected() - name: "
                                         + name.flattenToString());
+                    else if (DBG)
+                        Log.d(
+                                TAG,
+                                "ServiceConnection(mPaymentConnection) - onServiceConnected() - name: "
+                                        + "null");
 
                     synchronized (mLock) {
                         /* Preferred Payment Service has been changed. */
@@ -582,11 +580,16 @@ public class HostEmulationManager {
 
                 @Override
                 public void onServiceDisconnected(ComponentName name) {
-                    if (DBG)
+                    if (DBG && (name != null))
                         Log.d(
                                 TAG,
                                 "ServiceConnection(mPaymentConnection) - onServiceDisconnected() - name: "
                                         + name.flattenToString());
+                    else if (DBG)
+                        Log.d(
+                                TAG,
+                                "ServiceConnection(mPaymentConnection) - onServiceDisconnected() - name: "
+                                        + "null");
 
                     synchronized (mLock) {
                         mPaymentService = null;
@@ -601,11 +604,16 @@ public class HostEmulationManager {
             new ServiceConnection() {
                 @Override
                 public void onServiceConnected(ComponentName name, IBinder service) {
-                    if (DBG)
+                    if (DBG && (name != null))
                         Log.d(
                                 TAG,
                                 "ServiceConnection(mConnection) - onServiceConnected() - name: "
                                         + name.flattenToString());
+                    else if (DBG)
+                        Log.d(
+                                TAG,
+                                "ServiceConnection(mConnection) - onServiceConnected() - name: "
+                                        + "null");
 
                     synchronized (mLock) {
                         /* Service is already deactivated, don't bind */
@@ -629,11 +637,16 @@ public class HostEmulationManager {
 
                 @Override
                 public void onServiceDisconnected(ComponentName name) {
-                    if (DBG)
+                    if (DBG && (name != null))
                         Log.d(
                                 TAG,
                                 "ServiceConnection(mConnection) - onServiceDisconnected() - name: "
                                         + name.flattenToString());
+                    else if (DBG)
+                        Log.d(
+                                TAG,
+                                "ServiceConnection(mConnection) - onServiceDisconnected() - name: "
+                                        + "null");
 
                     synchronized (mLock) {
                         Log.d(
@@ -693,6 +706,7 @@ public class HostEmulationManager {
                     AidResolveInfo resolveInfo = mAidCache.resolveAid(mLastSelectedAid);
                     boolean isPayment = false;
                     if (resolveInfo.services.size() > 0) {
+                        NfcStatsLog.write(NfcStatsLog.NFC_AID_CONFLICT_OCCURRED, mLastSelectedAid);
                         launchResolver(
                                 (ArrayList<StApduServiceInfo>) resolveInfo.services,
                                 mActiveServiceName,
@@ -740,7 +754,8 @@ public class HostEmulationManager {
             mPaymentServiceName.dumpDebug(proto, HostEmulationManagerProto.PAYMENT_SERVICE_NAME);
         }
         if (mServiceBound) {
-            mServiceName.dumpDebug(proto, HostEmulationManagerProto.SERVICE_NAME);
+            Utils.dumpDebugComponentName(
+                    mServiceName, proto, HostEmulationManagerProto.SERVICE_NAME);
         }
     }
 }

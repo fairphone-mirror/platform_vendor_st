@@ -15,7 +15,6 @@
  *
  *  Provide extensions for the ST implementation of the NFC stack
  */
-
 package com.st.android.nfc_extensions;
 
 import android.util.Log;
