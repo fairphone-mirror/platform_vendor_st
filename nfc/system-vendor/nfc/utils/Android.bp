@@ -1,0 +1,14 @@
+
+cc_library_static {
+    name: "libstnfcutils-vendor",
+    vendor: true,
+    defaults: ["st_nfc_utils_defaults"],
+    export_include_dirs: ["include"],
+    srcs: [
+        "config.cc",
+        "ringbuffer.cc",
+    ],
+    shared_libs: [
+        "libbase",
+    ],
+}
