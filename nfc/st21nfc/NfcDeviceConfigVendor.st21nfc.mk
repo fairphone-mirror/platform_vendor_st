@@ -26,34 +26,33 @@ PRODUCT_COPY_FILES += \
 # if eSE in OMAPI:    frameworks/native/data/etc/android.hardware.se.omapi.ese.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.se.omapi.ese.xml:st
 
 # Stack configuration files (common for ST stack and AOSP stack)
-ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
-   PRODUCT_COPY_FILES += \
-   vendor/st/nfc/system/nfc/conf/libnfc-nci.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
-   vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
+# ifneq ($(strip $(TARGET_BUILD_VARIANT)),user)
+#    PRODUCT_COPY_FILES += \
+#    vendor/st/nfc/system/nfc/conf/libnfc-nci.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
+#    vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
-else
-  # Configuration files for user build, remove some logs for GSMA certif
-   PRODUCT_COPY_FILES += \
-   vendor/st/nfc/system/nfc/conf/libnfc-nci.conf.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
-   vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
+# else
+#   # Configuration files for user build, remove some logs for GSMA certif
+#    PRODUCT_COPY_FILES += \
+#    vendor/st/nfc/system/nfc/conf/libnfc-nci.conf.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-nci.conf:st \
+#    vendor/st/nfc/hardware/st/nfc/conf/libnfc-hal-st.conf.st21nfc.user:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-hal-st.conf:st
 
-endif
+# endif
 
 ################################################
 ## Factory tests support
-PRODUCT_PACKAGES += \
-   libstfactory-vendor \
-   stfactorydemo-vendor \
+# PRODUCT_PACKAGES += \
+#    libstfactory-vendor \
+#    stfactorydemo-vendor \
 
 ################################################
 ## If you need NFC firmware to be flashed before either NFC stack or factory
 # tool starts, you can use this. This avoids in particular a long startup of
 # the factory tool the 1st time it runs (FW flashing)
-PRODUCT_PACKAGES += \
-   STFlashTool \
-   st21nfcd_firmware st21nfcd7_firmware
+# PRODUCT_PACKAGES += \
+#    STFlashTool \
+#    st21nfcd_firmware st21nfcd7_firmware
 
 # Init.rc files
-PRODUCT_COPY_FILES += \
-   vendor/st/nfc/st21nfc/conf/init.vendor.st21nfc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.stnfc.rc:st
-
+# PRODUCT_COPY_FILES += \
+#    vendor/st/nfc/st21nfc/conf/init.vendor.st21nfc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.stnfc.rc:st

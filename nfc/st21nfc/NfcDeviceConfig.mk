@@ -16,12 +16,14 @@
 ################################################
 ## Configuration for ST NFC packages
 PRODUCT_PACKAGES += \
-    libstnfc-nci \
-    libstnfc_nci_jni \
-    Nfc_st \
     com.st.android.nfc_extensions \
-    com.st.android.nfc_extensions.xml \
-    Tag
+    com.st.android.nfc_extensions.xml
+
+# Skip system-only packages in vendor build rules
+#     libstnfc-nci \
+#     libstnfc_nci_jni \
+#     Nfc_st \
+#     Tag
 
 PRODUCT_COPY_FILES += \
    frameworks/native/data/etc/com.nxp.mifare.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/permissions/com.nxp.mifare.xml:st \
@@ -34,10 +36,6 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
    vendor/st/nfc/st21nfc/conf/nfcee_access.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/nfcee_access.xml:st
 
-# Init.rc files
-PRODUCT_COPY_FILES += \
-   vendor/st/nfc/st21nfc/conf/init.system.st21nfc.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/hw/init.stnfc.rc:st
-
 ################################################
 ## NFC Forum testing support (Analog / Digital / TagOp / LLCP/SNEP)
 ## The following package can be safely removed if you don t plan to use DTA:
@@ -46,9 +44,9 @@ PRODUCT_PACKAGES += \
 
 ################################################
 ## Factory tests support
-PRODUCT_PACKAGES += \
-   libstfactory \
-   stfactorydemo \
+# PRODUCT_PACKAGES += \
+#    libstfactory \
+#    stfactorydemo \
 
 ################################################
 ## If you are using PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS:

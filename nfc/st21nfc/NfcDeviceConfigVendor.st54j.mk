@@ -41,19 +41,19 @@ endif
 
 ################################################
 ## Factory tests support
-PRODUCT_PACKAGES += \
-   libstfactory-vendor \
-   stfactorydemo-vendor \
+# PRODUCT_PACKAGES += \
+#    libstfactory-vendor \
+#    stfactorydemo-vendor \
 
 ################################################
 ## If you need NFC firmware to be flashed before either NFC stack or factory
 # tool starts, you can use this. This avoids in particular a long startup of
 # the factory tool the 1st time it runs (FW flashing)
-PRODUCT_PACKAGES += \
-   STFlashTool \
-   st54j_firmware
+# PRODUCT_PACKAGES += \
+#    STFlashTool \
+#    st54j_firmware
 
 # Init.rc files
-PRODUCT_COPY_FILES += \
-   vendor/st/nfc/st21nfc/conf/init.vendor.st21nfc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.stnfc.rc:st
+# PRODUCT_COPY_FILES += \
+#    vendor/st/nfc/st21nfc/conf/init.vendor.st21nfc.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.stnfc.rc:st
 

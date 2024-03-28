@@ -22,7 +22,6 @@ cc_binary {
         "liblog",
         "libutils",
         "libbinder_ndk",
-        "android.hardware.nfc-V1-ndk",
         "nfc_nci.st21nfc.st",
     ],
     srcs: [
