@@ -16,6 +16,13 @@
     <integer name="unknown_tag_polling_delay_count_max">5</integer>
     <integer name="unknown_tag_polling_delay_long">30000</integer>
 
+    <!-- Indicate should display Nfc menu 'Require a device unlock for NFC' -->
+    <bool name="config_support_secure_nfc">true</bool>
+    <!-- Indicate allow using nfc only after unlock to read tag -->
+    <!-- We should keep this config as true -->
+    <!-- There is no use while config this as false -->
+    <bool name="allow_nfc_polling_only_unlock">true</bool>
+
     <!-- List of SKUs where Secure NFC functionality is supported -->
     <string-array name="config_skuSupportsSecureNfc" translatable="false" />
     <!-- NFC blocking alert notification link uri string -->

@@ -2989,6 +2989,12 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
 
         @Override
         public boolean deviceSupportsNfcSecure() {
+            if (mContext.getResources().getBoolean(R.bool.config_support_secure_nfc)) {
+                if (DBG) Log.d(TAG, "NfcAdapterService - deviceSupportsNfcSecure() - "
+                    + "true for config and device");
+                return true;
+            }
+
             String skuList[] =
                     mContext.getResources().getStringArray(R.array.config_skuSupportsSecureNfc);
             String sku = SystemProperties.get("ro.boot.hardware.sku");
@@ -7390,12 +7396,13 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
                             }
                         }
 
-                        if (1
-                                == Settings.Global.getInt(
+                        if (!mContext.getResources().getBoolean(R.bool.allow_nfc_polling_only_unlock)
+                            && 1 == Settings.Global.getInt(
                                         mContext.getContentResolver(), "nfc_rf_field_active", -1)) {
                             Log.d(TAG, "MSG_APPLY_SCREEN_STATE postponing due to RF FIELD ON");
                             mPendingPowerStateUpdate = true;
-                        } else if (NfcCharging.getInstance().NfcChargingOnGoing == true) {
+                        } else if (!mContext.getResources().getBoolean(R.bool.allow_nfc_polling_only_unlock)
+                            && NfcCharging.getInstance().NfcChargingOnGoing == true) {
                             Log.d(
                                     TAG,
                                     "MSG_APPLY_SCREEN_STATE postponing due to a pier device charging by NfcCharging");
