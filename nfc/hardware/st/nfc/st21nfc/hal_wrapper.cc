@@ -269,10 +269,6 @@ int hal_wrapper_send_config(int skip) {
     hal_wrapper_send_core_config_prop(skip);
     return 0;
   }
-  if (mHalWrapperState == HAL_WRAPPER_STATE_OPEN_CPLT) {
-    hal_wrapper_send_core_config_prop(1);
-    return 0;
-  }
   // In other states, reject.
   return -1;
 }
