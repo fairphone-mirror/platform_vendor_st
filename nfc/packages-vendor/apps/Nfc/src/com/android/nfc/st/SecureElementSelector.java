@@ -504,7 +504,7 @@ public class SecureElementSelector implements ISeController, NfcSimStateObserver
         Log.d(TAG, "restorePreviousSe(enter) - UiccStr = " + UiccStr + ", eSEStr= " + eSEStr);
         if (UiccStr == null && eSEStr == null) {
             // isFirstTime = true;
-            DefaultSe = SystemProperties.get("persist.st_nfc_defaut_se");
+            DefaultSe = SystemProperties.get("persist.vendor.st_nfc_defaut_se");
             if (SETTING_STR_ESE.equals(DefaultSe)) {
                 eSEStr = SETTING_STR_ESE;
                 UiccStr = SETTING_STR_OFF;
