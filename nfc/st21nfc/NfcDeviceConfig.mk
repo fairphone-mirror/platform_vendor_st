@@ -7,7 +7,7 @@
 ######################################################################
 
 #PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_ignore_modem=1
-#PRODUCT_PROPERTY_OVERRIDES += persist.st_nfc_defaut_se=SIM1
+#PRODUCT_PROPERTY_OVERRIDES += persist.vendor.st_nfc_defaut_se=SIM1
 
 # If using ST's dual-implementation SecureElement service, the following
 # property controls the channel to use with eSE. Default is SPI.
