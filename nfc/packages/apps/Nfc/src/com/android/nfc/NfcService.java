@@ -2791,6 +2791,10 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback 
             return rslt;
         }
 
+        public IBinder getNfcAdapterVendorInterface(String vendor) {
+            return null;
+        }
+
         @Override
         public void pausePolling(int timeoutInMs) {
             NfcPermissions.enforceAdminPermissions(mContext);
