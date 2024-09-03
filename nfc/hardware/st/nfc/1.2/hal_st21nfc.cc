@@ -293,6 +293,7 @@ int StNfc_hal_open(nfc_stack_callback_t* p_cback,
 
   if (!hal_is_closed) {
     // hal_wrapper_close(0, nfc_mode);
+    dev.p_cback(HAL_NFC_OPEN_CPLT_EVT, HAL_NFC_STATUS_OK);
     (void)pthread_mutex_unlock(&hal_mtx);
     return 0;
   }
