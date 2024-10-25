@@ -1,0 +1,159 @@
+cc_library_static {
+    name: "libstnfc_jni",
+
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Wno-unused-parameter",
+        "-Werror",
+        "-DST21NFC",
+        "-DST21NFC_DTA",
+        "-DNXP_UICC_ENABLE",
+    ],
+
+    srcs: [
+        "CondVar.cpp",
+        "DataQueue.cpp",
+        "IntervalTimer.cpp",
+        "RouteDataSet.cpp",
+        "PowerSwitch.cpp",
+        "NfcDta.cpp",
+        "NfcStatsUtil.cpp",
+        "NativeWlcManager.cpp",
+    ],
+
+    export_include_dirs: [
+        ".",
+    ],
+
+    include_dirs: [
+        "vendor/st/nfc/system/nfc/src/nfa/include",
+        "vendor/st/nfc/system/nfc/src/nfc/include",
+        "vendor/st/nfc/system/nfc/src/include",
+        "vendor/st/nfc/system/nfc/src/gki/ulinux",
+        "vendor/st/nfc/system/nfc/src/gki/common",
+        "vendor/st/nfc/system/nfc/utils/include",
+    ],
+
+    shared_libs: [
+        "libnativehelper",
+        "libcutils",
+        "libutils",
+        "liblog",
+        "libbase",
+        // Treble configuration
+        "libhidlbase",
+        "libutils",
+        "libbinder_ndk",
+        "libstatssocket",
+        "libz",
+    ],
+
+    static_libs: [
+        "android.hardware.nfc@1.0",
+        "android.hardware.nfc@1.1",
+        "android.hardware.nfc@1.2",
+        // Add for AIDL
+        "android.hardware.nfc-V1-ndk",
+        "libstnfcutils",
+        "libstnfc-nci",
+        "libnfc-nci_flags_st",
+        "libstatslog_nfc_st",
+        "android_nfc_flags_aconfig_c_lib",
+        "server_configurable_flags",
+        "libxml2",
+    ],
+
+    export_static_lib_headers: [
+        "libxml2",
+        "libstnfcutils",
+        "libstnfc-nci",
+        "libstatslog_nfc_st",
+        "libnfc-nci_flags_st",
+    ],
+
+    whole_static_libs: [
+        "libstnfcutils",
+        "libstnfc-nci",
+        "libstatslog_nfc_st",
+        "libnfc-nci_flags_st",
+    ],
+
+    defaults: [
+        "aconfig_lib_cc_static_link.defaults",
+    ],
+
+    product_variables: {
+        debuggable: {
+            cflags: [
+                "-DDCHECK_ALWAYS_ON",
+                "-DDTA_ENABLED",
+            ],
+        },
+    },
+    sanitize: {
+        integer_overflow: true,
+        misc_undefined: ["bounds"],
+        scs: true,
+    },
+    stl: "libc++_static",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.nfcservices",
+    ],
+    required: [
+        // Provide a default libnfc-nci.conf in /system/etc for devices that
+        // does not ship one in /product
+        "libnfc-nci.conf-default",
+    ],
+}
+
+cc_library_headers {
+    name: "libstnfc_jni_headers",
+    export_include_dirs: ["."],
+}
+
+cc_library_static {
+    name: "nfc_jni_files_for_factory",
+    static_libs: [
+        "libstnfc-nci",
+        "libstnfcutils",
+        "libxml2",
+    ],
+    shared_libs: [
+        "libnativehelper",
+        "libcutils",
+        "libutils",
+        "liblog",
+        "libchrome",
+        "libbase",
+    ],
+
+    export_include_dirs: [
+        ".",
+    ],
+
+    header_libs: [
+        "jni_headers",
+        "libhardware_headers",
+    ],
+
+    cflags: [
+        "-DST21NFC",
+        "-DST21NFC_DTA",
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+        "-Wno-unused-parameter",
+        "-fvisibility=hidden",
+    ],
+
+    srcs: [
+        "CondVar.cpp",
+        "DataQueue.cpp",
+        "IntervalTimer.cpp",
+        "Mutex.cpp",
+        "RouteDataSet.cpp",
+    ],
+
+}
