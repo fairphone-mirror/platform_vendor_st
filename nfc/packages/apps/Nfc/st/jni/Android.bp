@@ -1,0 +1,71 @@
+cc_library_shared {
+    name: "libstnfc_nci_jni",
+
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Wno-unused-parameter",
+        "-Werror",
+        "-DST21NFC",
+        "-DST21NFC_DTA",
+        "-DDCHECK_ALWAYS_ON",
+    ],
+
+    product_variables: {
+        debuggable: {
+            cflags: [
+                "-DDTA_ENABLED",
+            ],
+        },
+    },
+
+    srcs: ["*.cpp"],
+    export_include_dirs: [
+        ".",
+    ],
+
+    shared_libs: [
+        "libnativehelper",
+        "libcutils",
+        "libutils",
+        "liblog",
+        "libbase",
+        // Treble configuration
+        "libhidlbase",
+        "libbinder_ndk",
+        "libstatssocket",
+        "libz",
+    ],
+
+    static_libs: [
+        "android.hardware.nfc@1.0",
+        "android.hardware.nfc@1.1",
+        "android.hardware.nfc@1.2",
+        // Add for AIDL
+        "android.hardware.nfc-V1-ndk",
+        "android_nfc_flags_aconfig_c_lib",
+        "server_configurable_flags",
+        "libxml2",
+        "libstnfc_jni",
+    ],
+    //  export_static_lib_headers:
+    //   [
+    //     "libxml2",
+    //    "libstnfc_jni",
+    //   ],
+
+    sanitize: {
+        integer_overflow: true,
+        misc_undefined: ["bounds"],
+        scs: true,
+    },
+    stl: "libc++_static",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.nfcservices",
+    ],
+
+    proprietary: false,
+    owner: "st",
+    system_ext_specific: true,
+}

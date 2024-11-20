@@ -1,0 +1,142 @@
+package {
+    default_team: "trendy_team_fwk_nfc",
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "system_nfc_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["st_system_nfc_license"],
+}
+
+cc_library {
+    arch: {
+        arm: {
+            instruction_set: "arm",
+        },
+    },
+    name: "libstnfc-nci",
+    owner: "st",
+    system_ext_specific: true,
+    shared_libs: [
+        "libcutils",
+        "liblog",
+        "libdl",
+        "libz",
+        "libbase",
+        // Treble configuration
+        "libhidlbase",
+        "libutils",
+        "libbinder_ndk",
+        "libstatssocket",
+        "server_configurable_flags",
+    ],
+    static_libs: [
+        "android.hardware.nfc@1.0",
+        "android.hardware.nfc@1.1",
+        "android.hardware.nfc@1.2",
+        // Add for AIDL
+        "android.hardware.nfc-V1-ndk",
+        "libstnfcutils",
+        "libstatslog_nfc_st",
+        "libnfc-nci_flags_st",
+    ],
+    export_static_lib_headers: [
+        "libstnfcutils",
+    ],
+    cflags: [
+        "-DDYN_ALLOC=1",
+        // "-DGKI_LEAKAGE_DEBUG",
+        "-DBUILDCFG=1",
+        "-DST21NFC",
+        "-DST21NFC_DTA",
+        "-DGKI_PTHREAD_JOINABLE",
+        "-Wall",
+        "-Werror",
+        "-Wimplicit-fallthrough",
+        "-DDCHECK_ALWAYS_ON",
+    ],
+    local_include_dirs: [
+        "include",
+        "gki/ulinux",
+        "gki/common",
+        "nfa/include",
+        "nfc/include",
+    ],
+    export_include_dirs: [
+        "include",
+        "gki/ulinux",
+        "gki/common",
+        "nfc/include",
+        "nfa/include",
+    ],
+    srcs: [
+        "nfa/ce/*.cc",
+        "nfa/dm/*.cc",
+        "nfa/ee/*.cc",
+        "nfa/hci/*.cc",
+        "nfa/rw/*.cc",
+        "nfa/sys/*.cc",
+        "nfa/wlc/*.cc",
+        "nfc/nci/*.cc",
+        "nfc/ndef/*.cc",
+        "nfc/nfc/*.cc",
+        "nfc/tags/*.cc",
+        "adaptation/*.cc",
+        "gki/common/*.cc",
+        "gki/ulinux/*.cc",
+    ],
+    sanitize: {
+        misc_undefined: ["bounds"],
+        integer_overflow: true,
+        scs: true,
+    },
+    stl: "libc++_static",
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.nfcservices",
+    ],
+}
+
+cc_library {
+    name: "libstatslog_nfc_st",
+    host_supported: true,
+    generated_sources: ["statslog_nfc_st.cpp"],
+    generated_headers: ["statslog_nfc_st.h"],
+    export_generated_headers: ["statslog_nfc_st.h"],
+    system_ext_specific: true,
+    shared_libs: [
+        "libstatssocket",
+    ],
+    target: {
+        host: {
+            static_libs: [
+                "libbase",
+            ],
+        },
+        darwin: {
+            enabled: false,
+        },
+    },
+    apex_available: [
+        "//apex_available:platform",
+        "com.android.nfcservices",
+    ],
+}
+
+genrule {
+    name: "statslog_nfc_st.h",
+    tools: ["stats-log-api-gen"],
+    cmd: "$(location stats-log-api-gen) --header $(genDir)/statslog_nfc_st.h --module nfc --namespace nfc,stats",
+    out: [
+        "statslog_nfc_st.h",
+    ],
+}
+
+genrule {
+    name: "statslog_nfc_st.cpp",
+    tools: ["stats-log-api-gen"],
+    cmd: "$(location stats-log-api-gen) --cpp $(genDir)/statslog_nfc_st.cpp --module nfc --namespace nfc,stats --importHeader statslog_nfc_st.h",
+    out: [
+        "statslog_nfc_st.cpp",
+    ],
+}
