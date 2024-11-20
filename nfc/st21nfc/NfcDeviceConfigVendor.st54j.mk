@@ -1,6 +1,8 @@
 # Device configuration file to be included from device.mk for the vendor image, e.g.
 #
 #   -include vendor/st/nfc/st21nfc/NfcDeviceConfigVendor.mk
+#
+# Please make sure to include st in allowed list in build/make/core/tasks/vendor_module_check.mk
 
 ######################################################################
 ##########################  VENDOR image  ############################

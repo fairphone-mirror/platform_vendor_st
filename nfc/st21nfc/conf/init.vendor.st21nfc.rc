@@ -7,7 +7,7 @@ on post-fs-data
     chown nfc nfc /dev/st21nfc
 
 service stflashtool /vendor/bin/STFlashTool
-    class late_start
-    group nfc
-    user nfc
-    oneshot
+       class late_start
+       group nfc
+       user nfc
+       oneshot

@@ -22,8 +22,8 @@
 #include "Nfc.h"
 #include "StNfc_hal_api.h"
 
-#define CHK_STATUS(x) ((x) == NFCSTATUS_SUCCESS) \
-      ? (V1_0::NfcStatus::OK) : (V1_0::NfcStatus::FAILED)
+#define CHK_STATUS(x) \
+  ((x) == NFCSTATUS_SUCCESS) ? (V1_0::NfcStatus::OK) : (V1_0::NfcStatus::FAILED)
 
 bool nfc_debug_enabled = true;
 
@@ -41,7 +41,7 @@ uint64_t Nfc::mOpenCount = 0;
 Return<V1_0::NfcStatus> Nfc::open_1_1(
     const sp<V1_1::INfcClientCallback>& clientCallback) {
   if (clientCallback == nullptr) {
-    ALOGD_IF(nfc_debug_enabled,"Nfc::open null callback");
+    ALOGD_IF(nfc_debug_enabled, "Nfc::open null callback");
     return V1_0::NfcStatus::FAILED;
   } else {
     pthread_mutex_lock(&mLockOpenClose);

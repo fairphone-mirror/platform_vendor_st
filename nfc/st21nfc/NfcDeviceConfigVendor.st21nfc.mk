@@ -1,12 +1,16 @@
 # Device configuration file to be included from device.mk for the vendor image, e.g.
 #
 #   -include vendor/st/nfc/st21nfc/NfcDeviceConfigVendor.mk
+#
+# Please make sure to include st in allowed list in build/make/core/tasks/vendor_module_check.mk
 
 ######################################################################
 ##########################  VENDOR image  ############################
 ######################################################################
 
 # Copy the correct parameters of the NFC controller depending on the hardware layout and CLF version.
+#PRODUCT_COPY_FILES += \
+#      $(NFC_RF_CONFIG_PATH)/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
 PRODUCT_COPY_FILES += \
       vendor/st/nfc/st21nfc/conf/st21nfc_conf.txt:$(TARGET_COPY_OUT_VENDOR)/etc/st21nfc_conf.txt:st
 
