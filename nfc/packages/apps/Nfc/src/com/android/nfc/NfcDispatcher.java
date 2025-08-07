@@ -668,7 +668,8 @@ class NfcDispatcher {
         }
 
         // Only allow NDEF-based mimeType matching for unlock tags
-        if (tryTech(dispatch, tag)) {
+        // Modified by yingsen.zhang T2M 20250807 for FP5V-1071
+        if (tryTech(dispatch, tag, message == null)) {
             return DISPATCH_SUCCESS;
         }
 
@@ -939,11 +940,23 @@ class NfcDispatcher {
         return aarPackages;
     }
 
-    boolean tryTech(DispatchInfo dispatch, Tag tag) {
+    // Modified by yingsen.zhang T2M 20250807 for FP5V-1071
+    boolean tryTech(DispatchInfo dispatch, Tag tag, boolean emptyMessage) {
         dispatch.setTechIntent();
 
         String[] tagTechs = tag.getTechList();
         Arrays.sort(tagTechs);
+
+        // Modified by yingsen.zhang T2M 20250807 for FP5V-1071 begin
+        if (emptyMessage && mContext.getResources().getBoolean(
+                R.bool.aosp_detect_empty_message_enabled)) {
+            String[] tagTechsTemp = Arrays.copyOf(tagTechs, tagTechs.length + 1);
+            tagTechsTemp[tagTechs.length] = Ndef.class.getName();
+            tagTechs = tagTechsTemp;
+            Arrays.sort(tagTechs);
+            if (DBG) Log.e(TAG, "tryTech() - tagTechs: " + Arrays.toString(tagTechs));
+        }
+        // Modified by yingsen.zhang T2M 20250807 for FP5V-1071 end
 
         // Standard tech dispatch path
         ArrayList<ResolveInfo> matches = new ArrayList<ResolveInfo>();
