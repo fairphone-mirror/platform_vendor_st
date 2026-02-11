@@ -1279,6 +1279,14 @@ public class HostEmulationManager {
                                 mPaymentServiceUserId, mLastBoundPaymentServiceName);
                     }
                 }
+
+                @Override
+                public void onNullBinding(ComponentName name) {
+                    Log.i(TAG, "onNullBinding: " + name);
+                    synchronized (mLock) {
+                        mContext.unbindService(this);
+                    }
+                }
             };
 
     private ServiceConnection mConnection =
@@ -1340,6 +1348,21 @@ public class HostEmulationManager {
                         mServiceBound = false;
                     }
                 }
+
+                @Override
+                public void onBindingDied(ComponentName name) {
+                    Log.i(TAG, "onBindingDied: " + name);
+                    unbindServiceIfNeededLocked();
+                }
+
+                @Override
+                public void onNullBinding(ComponentName name) {
+                    Log.i(TAG, "onNullBinding: " + name);
+                    synchronized (mLock) {
+                        mContext.unbindService(this);
+                    }
+                }
+
             };
 
     class MessageHandler extends Handler {
